@@ -3,16 +3,19 @@ from enum import StrEnum
 
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -46,6 +49,13 @@ class ApplicationStatus(StrEnum):
 def _enum(enum_cls: type[StrEnum], name: str) -> Enum:
     # Store the lowercase values ("candidate"), not the Python member names ("CANDIDATE").
     return Enum(enum_cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+JOB_SEARCH_VECTOR_SQL = (
+    "setweight(to_tsvector('english', coalesce(title, '')), 'A') || "
+    "setweight(to_tsvector('english', jobbridge_skills_text(skills)), 'A') || "
+    "setweight(to_tsvector('english', coalesce(description, '')), 'B')"
+)
 
 
 class TimestampMixin:
@@ -85,6 +95,27 @@ class Job(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("min_salary >= 0", name="min_salary_not_negative"),
         CheckConstraint("max_salary >= min_salary", name="salary_range_valid"),
+        # Search and filter indexes, created in migration 0002 (reasons in BUILDLOG.md, Day 2).
+        Index("ix_jobs_search", "search_vector", postgresql_using="gin"),
+        Index(
+            "ix_jobs_open_newest",
+            text("created_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("status = 'open'"),
+        ),
+        Index(
+            "ix_jobs_open_salary",
+            text("max_salary DESC"),
+            text("id DESC"),
+            postgresql_where=text("status = 'open'"),
+        ),
+        Index(
+            "ix_jobs_open_type_newest",
+            "job_type",
+            text("created_at DESC"),
+            postgresql_where=text("status = 'open'"),
+        ),
+        Index("ix_jobs_location_lower", func.lower(text("location"))),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -101,6 +132,13 @@ class Job(TimestampMixin, Base):
     skills: Mapped[list[str]] = mapped_column(ARRAY(String(60)), server_default="{}")
     status: Mapped[JobStatus] = mapped_column(
         _enum(JobStatus, "job_status"), server_default=JobStatus.OPEN.value, index=True
+    )
+    # Full-text search document, kept up to date by PostgreSQL (migration 0002).
+    # Deferred: it is only used in WHERE clauses, never sent to clients.
+    search_vector: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed(JOB_SEARCH_VECTOR_SQL, persisted=True),
+        deferred=True,
     )
 
     company: Mapped[Company] = relationship(back_populates="jobs")
@@ -128,7 +166,9 @@ class Application(TimestampMixin, Base):
     job: Mapped[Job] = relationship(back_populates="applications")
     candidate: Mapped[User] = relationship()
     history: Mapped[list["ApplicationStatusHistory"]] = relationship(
-        back_populates="application", order_by="ApplicationStatusHistory.changed_at"
+        back_populates="application",
+        # id breaks ties: changes made in one transaction share the same changed_at.
+        order_by="(ApplicationStatusHistory.changed_at, ApplicationStatusHistory.id)",
     )
 
 
@@ -152,3 +192,4 @@ class ApplicationStatusHistory(Base):
     )
 
     application: Mapped[Application] = relationship(back_populates="history")
+    changed_by: Mapped[User | None] = relationship()
