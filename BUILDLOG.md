@@ -53,3 +53,37 @@ I checked them on a scratch database with 100,000 jobs. The first page sorted by
 - *The first 100,000-row benchmark ran on an empty table*: the insert failed on a `text[]` vs `varchar[]` cast and the plans ran anyway. Fixed the cast and reran; the numbers above are from the full table.
 
 **Next (Day 3):** the frontend: job search with filters in the URL, job detail, register and login, the candidate dashboard with a status timeline, and the recruiter dashboard with job forms and the applicants table.
+
+
+## Day 3: Frontend (2026-12-28)
+
+**Built**
+- **Design: "city blocks".** Each city has its own colour: peacock for Bengaluru, chilli red for Hyderabad, marigold for Pune and indigo for Remote. Colour only ever means a city, on the home page tiles, the dot next to a city name, the bar on each job row and the header of the job page. Everything else is ink on white, with Bricolage Grotesque as the only typeface (bundled, works offline). Colours are CSS variables, so dark mode is one switch. It follows the system setting until you choose, is remembered, and is applied before the first paint, so pages don't flash white.
+- **Home page:** "Pick a city. Find the job." with the search bar, a few quick searches, and a 2×2 block of city tiles showing each city's open jobs and best pay, live from a new `/jobs/cities` endpoint. Below that, the newest jobs as rows (city, type, salary), and an employer section.
+- **Jobs page:** keyword and city search, filters for job type, minimum salary in LPA and company (a sidebar on desktop, a "Filters (n)" panel on phones), sort, a results count and page numbers. Every filter lives in the URL, so a refresh, the back button or a shared link gives the same results. The heading follows the filters ("Jobs in Pune", "Jobs at Kaveri Fintech").
+- **Job page:** a header block in the city's colour with the salary, city, type and posted date, then the description, skills and the company. The apply panel adapts: a sign-in link for visitors, a resume upload for candidates (PDF, 2 MB and empty file checked in the browser, then again on the server), the current status if you've applied, or a note for recruiters and closed jobs.
+- **Companies page** (from a new public `/companies` endpoint) and a **For employers** page that leads to a recruiter sign-up with the role already chosen.
+- **Sign in and sign up**, with field-level errors from the API. After signing in you return to the page you came from, and only paths on this site are allowed there.
+- **My applications:** each application shows a four-part track (Applied, Shortlisted, Interview, Offer) filled up to where it is now. A rejection shows how far it got. The full history with dates is one click away.
+- **Recruiter pages:**
+  - the dashboard, with stats, an open/closed filter, a table on desktop and rows on phones, and closing a job with confirmation
+  - the job form, with salary in LPA and errors next to each field
+  - the applicants page, with the same stage track per applicant, only the allowed next stages in the dropdown, a confirmation before offer or not selected, and resume downloads named after the candidate
+- **Header:** nav with an underline on the current page, the dark mode toggle, Sign in and Create account, an account menu when signed in, and a menu button on phones.
+- **Sessions:** the token is checked on page load. When it expires or the API answers 401, you're signed out with a "session expired" message.
+- **Tests:** 32 Vitest unit tests for the helpers, including city colours and stage progress. Backend at 90 tests (6 new, for locations, cities, companies, the company filter and the resume file name header).
+
+**Decisions**
+- *A look of its own instead of a template.* My first pass followed a typical job-board layout: purple buttons, rounded cards, a gradient banner. It worked, but it looked like every other template. I mocked up five directions and picked the one built on something specific to this site: Indian tech jobs are chosen by city first. Then I kept the rule strict: colour means city, nothing else.
+- *Company monograms stay neutral.* Coloured monograms would compete with the city colours, so companies get grey monograms that differ by corner shape instead.
+- *Honest numbers only.* The tiles, counts and "best pay" figures come from the API. There are no made-up "50,000+ jobs" claims or logos of companies that aren't on the site.
+- *Native HTML controls under the custom styling.* The confirmation is a `<dialog>` (the browser traps focus and handles Escape), filters are radios and selects, and histories use `<details>`. The one custom widget is the account menu, built to the ARIA menu-button pattern: the arrow keys, Home and End move between items, and Escape closes it and returns focus to the button.
+
+**Problems and fixes**
+- *The app crashed when moving from the home page to the Jobs page:* "n is not a function" in production, "destroy is not a function" in dev mode. The scroll-to-top effect was written `useEffect(() => window.scrollTo(0, 0))`, and newer Chrome returns a Promise from `scrollTo`. React took that as a cleanup function and crashed when calling it. Braces around the body fixed it.
+- *The recruiter header was 3 px wider than a phone screen* once the account menu replaced the sign-in buttons. Smaller gaps on phones fixed it.
+- *"Hyderabad" pushed its tile's pay line onto two lines on phones.* Phone tiles now use equal columns and the shorter "Up to ₹26 LPA".
+- *Lint caught helpers exported from component files* (which breaks fast refresh). I moved them to `lib/`.
+- *Checked in a real browser at 1440 px and 375 px, in light and dark mode:* every page fits a phone with no sideways scrolling, and the console shows no errors.
+
+**Next (Day 4):** security pass (rate limits, stricter upload checks, CORS), in-app notifications and saved jobs, Playwright end-to-end tests for the main journeys, 80%+ backend coverage.
