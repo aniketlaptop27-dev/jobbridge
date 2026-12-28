@@ -2,7 +2,7 @@
 
 A full-stack job portal for India's tech hiring. Candidates search jobs, apply with a PDF resume and track every application's status. Recruiters manage their company, post jobs and move applicants through stages.
 
-> **Status: Day 1 of 5.** The database, sign-in and API health check are built and tested. Job search, applications and the dashboards arrive over the next days (see `PROJECT_BRIEF.md`).
+> **Status: Day 2 of 5.** The full API is built and tested: sign-in, job posting and search, applications with PDF resumes, and the recruiter's applicant pipeline. The frontend pages arrive on Day 3 (the full plan is in `PROJECT_BRIEF.md`).
 
 ![JobBridge home page showing the API online](docs/screenshots/day1-home.png)
 
@@ -45,16 +45,45 @@ npm install
 npm run dev                        # http://localhost:5173
 ```
 
-Demo users (password = your `SEED_USER_PASSWORD`): recruiters `priya.nair@example.com` and `rohan.kulkarni@example.com`, candidates `sneha.joshi@example.com`, `arjun.reddy@example.com` and `meera.iyer@example.com`.
+Demo users (password = your `SEED_USER_PASSWORD`): recruiters `priya.nair@example.com` and `rohan.kulkarni@example.com`, candidates `sneha.joshi@example.com`, `arjun.reddy@example.com` and `meera.iyer@example.com`. The seed also creates 6 applications at different stages, each with a small sample resume.
 
-## API so far
+If you seeded on Day 1, run `alembic upgrade head` and then `python -m app.seed --reset` to get the Day 2 data.
 
-| Method | Path | Auth | What it does |
+## API
+
+Open http://localhost:8000/docs to try every endpoint. To call a protected one there, log in with `POST /auth/login`, copy the `access_token`, click **Authorize** and paste it.
+
+| Method | Path | Who | What it does |
 | --- | --- | --- | --- |
-| GET | `/health` | none | API and database status (503 if the database is down) |
-| POST | `/auth/register` | none | Create a candidate or recruiter account |
-| POST | `/auth/login` | none | Returns a JWT access token |
-| GET | `/me` | Bearer token | The signed-in user |
+| GET | `/health` | anyone | API and database status (503 if the database is down) |
+| POST | `/auth/register` | anyone | Create a candidate or recruiter account |
+| POST | `/auth/login` | anyone | Returns a JWT access token |
+| GET | `/me` | signed in | The signed-in user |
+| GET | `/jobs` | anyone | Search open jobs: `q`, `location`, `job_type`, `min_salary`, `sort` (`newest` or `salary`), `page`, `page_size` |
+| GET | `/jobs/{id}` | anyone | One job, including closed ones |
+| POST | `/jobs/{id}/applications` | candidate | Apply with a PDF resume (form field `resume`, max 2 MB) |
+| GET | `/me/applications` | candidate | My applications with status history |
+| GET | `/recruiter/companies` | recruiter | My companies |
+| POST | `/recruiter/companies` | recruiter | Add a company |
+| GET | `/recruiter/jobs` | recruiter | My jobs with applicant counts; optional `status` filter |
+| POST | `/recruiter/jobs` | recruiter | Post a job for one of my companies |
+| GET | `/recruiter/jobs/{id}` | recruiter | One of my jobs |
+| PATCH | `/recruiter/jobs/{id}` | recruiter | Edit a job (send only the fields that change) |
+| POST | `/recruiter/jobs/{id}/close` | recruiter | Stop accepting applications |
+| GET | `/recruiter/jobs/{id}/applications` | recruiter | Applicants for my job; optional `status` filter |
+| GET | `/recruiter/applications/{id}` | recruiter | One applicant with full history |
+| GET | `/recruiter/applications/{id}/resume` | recruiter | Download the resume PDF |
+| PATCH | `/recruiter/applications/{id}/status` | recruiter | Move to the next stage (see below) |
+
+**Application stages:** applied → shortlisted → interview → offer, and any open stage can go to rejected. Offer and rejected are final. Every change is saved with who made it and when.
+
+**Errors** always look like this, with a stable `code` the frontend can check:
+
+```json
+{"error": {"code": "invalid_status_transition", "message": "Can't move an application from offer to applied. Allowed next: none, this status is final"}}
+```
+
+Validation errors (422) also include `details`, a list of `{field, message}`. Other recruiters' jobs and applicants answer 404, so their ids can't be discovered.
 
 ## Checks
 
@@ -67,6 +96,8 @@ Tests run against the separate `jobbridge_test` database, apply the real Alembic
 
 ## Known limitations
 
-- No job, application or company endpoints yet (Day 2).
-- No rate limiting on sign-in yet (Day 4).
+- No frontend pages for search, applying or dashboards yet (Day 3).
+- Keyword search matches whole words (with stemming, so "engineers" finds "Engineer"), not partial words like "pyth".
+- Resumes are stored on the server's disk under `backend/uploads/`; a cloud deploy will need persistent storage.
+- No rate limiting on sign-in or uploads yet (Day 4).
 - No CI or live deployment yet (Day 5).
