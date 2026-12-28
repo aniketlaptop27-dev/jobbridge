@@ -1,0 +1,44 @@
+import { Link } from 'react-router'
+import { cityClasses } from '../lib/cityColour'
+import { JOB_TYPE_LABELS, timeAgo } from '../lib/format'
+import type { Job } from '../lib/types'
+import { CityName, Salary } from './ui'
+
+/**
+ * One job as a row: a bar in the city's colour, title and company, city, type, salary.
+ * The title link covers the whole row, so it is one click target and one tab stop.
+ */
+export function JobRow({ job, showSkills = false }: { job: Job; showSkills?: boolean }) {
+  return (
+    <article className="group relative grid gap-x-6 gap-y-2 border-b border-line py-5 pl-6 pr-2 sm:grid-cols-[1fr_9.5rem_6.5rem_9rem] sm:items-center">
+      <span className={`absolute inset-y-4 left-0 w-1.5 rounded-full ${cityClasses(job.location).bg}`} aria-hidden="true" />
+      <div className="min-w-0">
+        <h3 className="text-lg font-bold leading-snug tracking-tight sm:text-[1.3rem]">
+          <Link
+            to={`/jobs/${job.id}`}
+            className="after:absolute after:inset-0 after:rounded-xl group-hover:underline group-hover:decoration-2 group-hover:underline-offset-4"
+          >
+            {job.title}
+          </Link>
+        </h3>
+        <p className="text-[15px] text-muted">
+          {job.company.name}, posted {timeAgo(job.created_at)}
+        </p>
+        {showSkills && job.skills.length ? (
+          <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Skills">
+            {job.skills.slice(0, 5).map((s) => (
+              <li key={s} className="rounded-full bg-surface-2 px-2.5 py-0.5 text-[13px] font-medium text-muted">
+                {s}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] sm:contents">
+        <CityName location={job.location} />
+        <span className="text-muted">{JOB_TYPE_LABELS[job.job_type]}</span>
+        <Salary min={job.min_salary} max={job.max_salary} className="text-lg sm:text-right sm:text-xl" />
+      </div>
+    </article>
+  )
+}
