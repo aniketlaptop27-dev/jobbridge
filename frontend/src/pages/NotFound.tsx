@@ -2,10 +2,12 @@ import { Link } from 'react-router'
 
 export function NotFound() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center gap-4 px-5">
-      <h1 className="text-3xl font-bold">Page not found</h1>
-      <Link to="/" className="font-medium text-brand-600 hover:underline">
-        Back to JobBridge
+    <main id="main" className="page-narrow py-20 text-center sm:py-28">
+      <p className="display text-[6rem] text-subtle sm:text-[8rem]">404</p>
+      <h1 className="mt-2 text-3xl font-extrabold tracking-tight">This page isn't here</h1>
+      <p className="mt-3 text-lg text-muted">The link may be old, or the page has moved.</p>
+      <Link to="/jobs" className="btn-primary mt-8 inline-flex">
+        Find jobs
       </Link>
     </main>
   )
