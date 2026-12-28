@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.db import SessionLocal
 from app.deps import require_role
+from app.errors import register_error_handlers
 from app.models import Role, User
 from app.security import create_access_token
 
@@ -29,7 +30,7 @@ def test_register_rejects_duplicate_email_case_insensitive(register):
     assert register(email="asha@example.com").status_code == 201
     res = register(email="ASHA@example.com", role="recruiter")
     assert res.status_code == 409
-    assert "already exists" in res.json()["detail"]
+    assert res.json()["error"]["code"] == "email_taken"
 
 
 def test_register_validates_input(client):
@@ -38,7 +39,8 @@ def test_register_validates_input(client):
         json={"email": "not-an-email", "password": "short", "full_name": " ", "role": "admin"},
     )
     assert res.status_code == 422
-    fields = {err["loc"][-1] for err in res.json()["detail"]}
+    assert res.json()["error"]["code"] == "validation_error"
+    fields = {d["field"] for d in res.json()["error"]["details"]}
     assert {"email", "password", "full_name", "role"} <= fields
 
 
@@ -58,9 +60,11 @@ def test_login_wrong_password_and_unknown_email_give_same_error(register, login)
     wrong_password = login(password="not-the-password")
     unknown_email = login(email="nobody@example.com")
     assert wrong_password.status_code == unknown_email.status_code == 401
-    assert (
-        wrong_password.json() == unknown_email.json() == {"detail": "Incorrect email or password"}
-    )
+    assert wrong_password.json() == unknown_email.json()
+    assert wrong_password.json()["error"] == {
+        "code": "invalid_credentials",
+        "message": "Incorrect email or password",
+    }
 
 
 def test_me_with_token(client, auth_header):
@@ -98,6 +102,7 @@ def test_me_rejects_bad_expired_and_orphan_tokens(client, register):
 def _role_app() -> FastAPI:
     """A tiny app with one recruiter-only route, to test the require_role helper."""
     role_app = FastAPI()
+    register_error_handlers(role_app)
 
     @role_app.get("/recruiter-only")
     def recruiter_only(user: User = Depends(require_role(Role.RECRUITER))):
@@ -113,4 +118,5 @@ def test_role_check_allows_recruiter_and_blocks_candidate(auth_header):
         assert c.get("/recruiter-only", headers=recruiter).status_code == 200
         res = c.get("/recruiter-only", headers=candidate)
         assert res.status_code == 403
+        assert res.json()["error"]["code"] == "forbidden"
         assert c.get("/recruiter-only").status_code == 401
