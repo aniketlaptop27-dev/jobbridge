@@ -1,4 +1,5 @@
-"""Fill the database with demo data: 2 recruiters, 3 companies, 20 jobs and 3 candidates.
+"""Fill the database with demo data: 2 recruiters, 3 companies, 20 jobs, 3 candidates and
+6 applications at different stages (each with a small sample resume PDF).
 
 Usage (from backend/):
     python -m app.seed            # adds the demo data if it isn't there yet
@@ -16,8 +17,19 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import Base, SessionLocal
-from app.models import Company, Job, JobStatus, JobType, Role, User
+from app.models import (
+    Application,
+    ApplicationStatus,
+    ApplicationStatusHistory,
+    Company,
+    Job,
+    JobStatus,
+    JobType,
+    Role,
+    User,
+)
 from app.security import hash_password
+from app.storage import resume_path
 
 LPA = 100_000  # 1 lakh rupees per annum
 
@@ -292,6 +304,43 @@ JOBS = [
 ]
 
 
+# (candidate index, job index, path of statuses after "applied")
+APPLICATIONS = [
+    (0, 0, ["shortlisted", "interview"]),
+    (0, 7, []),
+    (1, 0, ["rejected"]),
+    (1, 14, ["shortlisted"]),
+    (2, 8, ["shortlisted", "interview", "offer"]),
+    (2, 1, []),
+]
+
+
+def _sample_pdf(name: str) -> bytes:
+    """A tiny valid one-page PDF that says whose resume it is."""
+    text_ops = f"BT /F1 18 Tf 72 720 Td (Sample resume: {name}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(text_ops) + text_ops + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)
+
+
 def reset(db: Session) -> None:
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     db.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
@@ -331,12 +380,35 @@ def seed(db: Session, password: str) -> dict[str, int]:
         for c, title, location, job_type, low, high, skills, status, description in JOBS
     ]
     db.add_all(jobs)
+    db.flush()
+
+    applications = []
+    for cand_i, job_i, path in APPLICATIONS:
+        candidate, job = candidates[cand_i], jobs[job_i]
+        stored = f"seed-{cand_i}-{job_i}.pdf"
+        resume_path(stored).write_bytes(_sample_pdf(candidate.full_name))
+        recruiter = job.company.owner
+        application = Application(job=job, candidate=candidate, resume_path=stored)
+        application.history.append(
+            ApplicationStatusHistory(to_status=ApplicationStatus.APPLIED, changed_by=candidate)
+        )
+        previous = ApplicationStatus.APPLIED
+        for step in path:
+            new = ApplicationStatus(step)
+            application.history.append(
+                ApplicationStatusHistory(from_status=previous, to_status=new, changed_by=recruiter)
+            )
+            previous = new
+        application.status = previous
+        applications.append(application)
+    db.add_all(applications)
     db.commit()
     return {
         "recruiters": len(recruiters),
         "candidates": len(candidates),
         "companies": len(companies),
         "jobs": len(jobs),
+        "applications": len(applications),
     }
 
 
