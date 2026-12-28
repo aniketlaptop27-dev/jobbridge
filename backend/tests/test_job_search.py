@@ -141,3 +141,21 @@ def test_unknown_job_detail(client):
     res = client.get("/jobs/999")
     assert res.status_code == 404
     assert res.json()["error"] == {"code": "not_found", "message": "Job not found"}
+
+
+def test_locations_lists_open_job_locations_once(client, jobs):
+    # "Remote" and "remote" count as one location (2 jobs); the closed job isn't counted
+    assert client.get("/jobs/locations").json() == ["Remote", "Bengaluru", "Pune"]
+
+
+def test_cities_count_open_jobs_and_best_pay(client, jobs):
+    # Remote: intern (3L) + sre (28L); the closed Pune job doesn't count toward Pune
+    assert client.get("/jobs/cities").json() == [
+        {"location": "Remote", "open_jobs": 2, "top_salary": 2_800_000},
+        {"location": "Bengaluru", "open_jobs": 1, "top_salary": 1_000_000},
+        {"location": "Pune", "open_jobs": 1, "top_salary": 1_400_000},
+    ]
+
+
+def test_locations_empty_without_jobs(client):
+    assert client.get("/jobs/locations").json() == []

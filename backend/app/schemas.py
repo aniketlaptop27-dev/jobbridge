@@ -264,3 +264,13 @@ class ApplicantOut(BaseModel):
 
 class StatusChangeRequest(BaseModel):
     status: ApplicationStatus
+
+
+class PublicCompanyOut(CompanyOut):
+    open_jobs: int = 0
+
+
+class CitySummary(BaseModel):
+    location: str
+    open_jobs: int
+    top_salary: int

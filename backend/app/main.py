@@ -4,7 +4,7 @@ from fastapi.responses import RedirectResponse
 
 from app.config import get_settings
 from app.errors import register_error_handlers
-from app.routers import applications, auth, health, jobs, recruiter
+from app.routers import applications, auth, companies, health, jobs, recruiter
 
 
 def create_app() -> FastAPI:
@@ -16,6 +16,8 @@ def create_app() -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
+        # Lets the browser read the resume's file name when a recruiter downloads it.
+        expose_headers=["Content-Disposition"],
     )
     register_error_handlers(app)
 
@@ -26,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(jobs.router)
+    app.include_router(companies.router)
     app.include_router(applications.router)
     app.include_router(recruiter.router)
     return app

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.db import get_db
 from app.errors import not_found
 from app.models import Job, JobStatus, JobType
-from app.schemas import JobOut, JobPage
+from app.schemas import CitySummary, JobOut, JobPage
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -29,6 +29,7 @@ def search_jobs(
     min_salary: int | None = Query(
         default=None, ge=0, description="Jobs that can pay at least this much per year (INR)"
     ),
+    company_id: int | None = Query(default=None, ge=1, description="Only this company's jobs"),
     sort: JobSort = JobSort.NEWEST,
     page: int = Query(default=1, ge=1, le=1000),
     page_size: int = Query(default=20, ge=1, le=50),
@@ -44,6 +45,8 @@ def search_jobs(
         filters.append(Job.job_type == job_type)
     if min_salary is not None:
         filters.append(Job.max_salary >= min_salary)
+    if company_id is not None:
+        filters.append(Job.company_id == company_id)
 
     total = db.scalar(select(func.count()).select_from(Job).where(*filters)) or 0
 
@@ -67,6 +70,33 @@ def search_jobs(
         page_size=page_size,
         pages=(total + page_size - 1) // page_size,
     )
+
+
+@router.get("/locations", response_model=list[str])
+def job_locations(db: Session = Depends(get_db)) -> list[str]:
+    """Locations that have open jobs, most jobs first. Feeds the search page's location filter."""
+    key = func.lower(func.trim(Job.location))
+    rows = db.execute(
+        # "Remote" and "remote" are one location; show the most common spelling's first form.
+        select(func.min(func.trim(Job.location)), func.count())
+        .where(Job.status == JobStatus.OPEN)
+        .group_by(key)
+        .order_by(func.count().desc(), key)
+    )
+    return [location for location, _ in rows]
+
+
+@router.get("/cities", response_model=list[CitySummary])
+def job_cities(db: Session = Depends(get_db)) -> list[CitySummary]:
+    """Open jobs and the best pay in each location, for the city tiles on the home page."""
+    key = func.lower(func.trim(Job.location))
+    rows = db.execute(
+        select(func.min(func.trim(Job.location)), func.count(), func.max(Job.max_salary))
+        .where(Job.status == JobStatus.OPEN)
+        .group_by(key)
+        .order_by(func.count().desc(), key)
+    )
+    return [CitySummary(location=loc, open_jobs=n, top_salary=top) for loc, n, top in rows]
 
 
 @router.get("/{job_id}", response_model=JobOut)

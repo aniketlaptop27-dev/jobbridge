@@ -138,3 +138,11 @@ def test_candidate_cannot_change_status(client, setup):
 def test_invalid_status_value(client, setup):
     res = _move(client, setup, "hired")
     assert res.status_code == 422
+
+
+def test_browser_can_read_resume_file_name(client, setup):
+    res = client.get(
+        f"/recruiter/applications/{setup['app_id']}/resume",
+        headers={**setup["rec_a"], "Origin": "http://localhost:5173"},
+    )
+    assert res.headers["access-control-expose-headers"] == "Content-Disposition"
