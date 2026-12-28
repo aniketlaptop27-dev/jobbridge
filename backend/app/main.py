@@ -1,8 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 
 from app.config import get_settings
-from app.routers import auth, health
+from app.errors import register_error_handlers
+from app.routers import applications, auth, health, jobs, recruiter
 
 
 def create_app() -> FastAPI:
@@ -15,8 +17,17 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
+    register_error_handlers(app)
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        return RedirectResponse("/docs")
+
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(jobs.router)
+    app.include_router(applications.router)
+    app.include_router(recruiter.router)
     return app
 
 

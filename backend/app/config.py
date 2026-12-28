@@ -4,8 +4,9 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 # The repo root holds the single .env file shared by docker-compose and the backend.
-ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+ROOT_ENV = BACKEND_DIR.parent / ".env"
 
 
 class Settings(BaseSettings):
@@ -17,6 +18,15 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=60, gt=0)
     cors_origins: str = "http://localhost:5173"
     seed_user_password: str | None = None
+    # Where resumes are stored. Relative paths are resolved from backend/.
+    upload_dir: Path = Path("uploads")
+    max_resume_bytes: int = 2 * 1024 * 1024  # 2 MB
+
+    @property
+    def upload_path(self) -> Path:
+        path = self.upload_dir if self.upload_dir.is_absolute() else BACKEND_DIR / self.upload_dir
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
     @property
     def cors_origin_list(self) -> list[str]:

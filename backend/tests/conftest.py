@@ -5,6 +5,8 @@ It must be set before the app is imported, because the engine is created at impo
 """
 
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -16,6 +18,9 @@ if not _test_url:
 if _test_url == (os.environ.get("DATABASE_URL") or _env_file.get("DATABASE_URL")):
     raise RuntimeError("TEST_DATABASE_URL must point to a different database than DATABASE_URL")
 os.environ["DATABASE_URL"] = _test_url
+# Resumes uploaded by tests go to a throwaway folder, never backend/uploads.
+_UPLOAD_DIR = Path(tempfile.mkdtemp(prefix="jobbridge-test-uploads-"))
+os.environ["UPLOAD_DIR"] = str(_UPLOAD_DIR)
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-long-enough-for-hs256-0000")
 
 import pytest  # noqa: E402
@@ -40,6 +45,7 @@ def migrated_database():
     command.upgrade(cfg, "head")
     yield
     engine.dispose()
+    shutil.rmtree(_UPLOAD_DIR, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -48,6 +54,12 @@ def clean_tables():
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    for stored in _UPLOAD_DIR.iterdir():
+        stored.unlink()
+
+
+def uploaded_files() -> list[Path]:
+    return sorted(_UPLOAD_DIR.iterdir())
 
 
 @pytest.fixture
@@ -88,3 +100,50 @@ def auth_header(register, login):
         return {"Authorization": f"Bearer {token}"}
 
     return _auth_header
+
+
+JOB_PAYLOAD = {
+    "title": "Backend Engineer",
+    "description": "Build and run the Python APIs behind our hiring platform.",
+    "location": "Pune",
+    "job_type": "full_time",
+    "min_salary": 800_000,
+    "max_salary": 1_400_000,
+    "skills": ["Python", "FastAPI", "PostgreSQL"],
+}
+
+
+@pytest.fixture
+def recruiter(client, auth_header):
+    """Creates a recruiter with one company. Returns {"headers", "company_id"}."""
+
+    def _recruiter(email="rec.a@example.com", company="Acme Labs"):
+        headers = auth_header(email=email, role="recruiter")
+        res = client.post("/recruiter/companies", json={"name": company}, headers=headers)
+        assert res.status_code == 201, res.text
+        return {"headers": headers, "company_id": res.json()["id"]}
+
+    return _recruiter
+
+
+@pytest.fixture
+def post_job(client):
+    def _post_job(rec, **overrides):
+        payload = {**JOB_PAYLOAD, "company_id": rec["company_id"], **overrides}
+        res = client.post("/recruiter/jobs", json=payload, headers=rec["headers"])
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    return _post_job
+
+
+PDF_BYTES = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << >>\n%%EOF\n"
+
+
+@pytest.fixture
+def apply(client):
+    def _apply(job_id, headers, content=PDF_BYTES, filename="resume.pdf", content_type=None):
+        files = {"resume": (filename, content, content_type or "application/pdf")}
+        return client.post(f"/jobs/{job_id}/applications", files=files, headers=headers)
+
+    return _apply
