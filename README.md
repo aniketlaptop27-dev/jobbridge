@@ -2,7 +2,7 @@
 
 A full-stack job portal for India's tech hiring. Candidates search jobs, apply with a PDF resume and track every application's status. Recruiters manage their company, post jobs and move applicants through stages.
 
-> **Status: Day 3 of 5.** The API and the web app are both working: a landing page, job search, applying with a PDF resume, the candidate's application tracker, and the recruiter dashboard with job posting and the applicant pipeline, in light and dark mode. End-to-end tests, CI and a live deployment come next (the full plan is in `PROJECT_BRIEF.md`).
+> **Status: Day 4 of 5.** The API and the web app are working: job search, applying with a PDF resume, the application tracker with notifications, saved jobs, and the recruiter dashboard with the applicant pipeline. A security pass is done, the backend has 100% test coverage, and Playwright tests cover the main journeys end to end. CI and a live deployment come next (the full plan is in `PROJECT_BRIEF.md`).
 
 ![JobBridge home page: "Pick a city. Find the job." with city tiles and the newest jobs](docs/screenshots/home.png)
 
@@ -17,6 +17,8 @@ Freshers apply to dozens of jobs and lose track of where each application stands
 - Browse the companies that are hiring and jump to their jobs.
 - Open a job, apply with a PDF resume (checked before upload and again on the server), and see the application's status straight away.
 - Track every application, with a timeline of each stage.
+- Get a notification when a recruiter moves an application. The bell in the header shows how many are unread.
+- Save jobs with the bookmark and come back to them later.
 
 **Recruiters**
 - Add a company, then post, edit and close jobs.
@@ -33,6 +35,10 @@ Freshers apply to dozens of jobs and lose track of where each application stands
 | --- | --- |
 | ![Recruiter dashboard with stats and jobs table](docs/screenshots/recruiter-dashboard.png) | ![Applicants with stage dropdowns and history](docs/screenshots/applicants.png) |
 
+| Notifications | Saved jobs |
+| --- | --- |
+| ![Notifications with the unread one marked](docs/screenshots/notifications.png) | ![Saved jobs with bookmarks](docs/screenshots/saved-jobs.png) |
+
 | Dark mode | Home (phone) | My applications (phone) |
 | --- | --- | --- |
 | ![Home page in dark mode](docs/screenshots/home-dark.png) | ![Home page on a phone](docs/screenshots/home-mobile.png) | ![Candidate's applications on a phone](docs/screenshots/my-applications-mobile.png) |
@@ -43,7 +49,7 @@ Freshers apply to dozens of jobs and lose track of where each application stands
 | --- | --- |
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, JWT (PyJWT), Argon2 password hashing |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, React Router, TanStack Query, Lucide icons, Bricolage Grotesque font (bundled, works offline) |
-| Quality | pytest, Vitest, Ruff, ESLint, TypeScript strict mode |
+| Quality | pytest with coverage, Vitest, Playwright, Ruff, ESLint, TypeScript strict mode |
 | Local infra | Docker Compose for PostgreSQL |
 
 ## Run it locally
@@ -93,6 +99,13 @@ Open http://localhost:8000/docs to try every endpoint. To call a protected one t
 | GET | `/companies` | anyone | Companies with open jobs, with how many |
 | POST | `/jobs/{id}/applications` | candidate | Apply with a PDF resume (form field `resume`, max 2 MB) |
 | GET | `/me/applications` | candidate | My applications with status history |
+| GET | `/me/notifications` | signed in | My 50 newest notifications |
+| GET | `/me/notifications/unread-count` | signed in | How many are unread |
+| POST | `/me/notifications/{id}/read` | signed in | Mark one as read |
+| POST | `/me/notifications/read-all` | signed in | Mark all as read |
+| GET | `/me/saved-jobs` | candidate | My saved jobs, newest first |
+| PUT | `/me/saved-jobs/{id}` | candidate | Save a job (saving twice is fine) |
+| DELETE | `/me/saved-jobs/{id}` | candidate | Remove a saved job |
 | GET | `/recruiter/companies` | recruiter | My companies |
 | POST | `/recruiter/companies` | recruiter | Add a company |
 | GET | `/recruiter/jobs` | recruiter | My jobs with applicant counts; optional `status` filter |
@@ -115,21 +128,56 @@ Open http://localhost:8000/docs to try every endpoint. To call a protected one t
 
 Validation errors (422) also include `details`, a list of `{field, message}`. Other recruiters' jobs and applicants answer 404, so their ids can't be discovered.
 
-## Checks
+## Security
+
+- **Sign-in and sign-up are rate limited:** 10 sign-in attempts per minute for one email from one address, three times that from one address across all emails, and 10 sign-ups per hour from one address. Going over answers 429 with a `Retry-After` header. The limits are settings (`LOGIN_RATE_LIMIT`, `REGISTER_RATE_LIMIT`).
+- **CORS allows only the exact origins in `CORS_ORIGINS`.** The API refuses to start if that setting holds `*`, a path or a trailing slash.
+- **Errors never show internals.** A crash answers with a plain message, and the details go to the server log only.
+- **Resumes are judged by their bytes, not their name.** A file must start with `%PDF-`, end with `%%EOF`, stay under 2 MB, and contain no scripts, launch actions or embedded files. It is stored under a random name.
+- **Expired sessions end cleanly.** An expired token gets its own error code (`token_expired`). The web app sends you to sign in with a short note, then back to the page you were on.
+- Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`.
+
+## Tests
+
+**Backend** (needs the database running):
 
 ```bash
-cd backend && ruff check . && ruff format --check . && pytest
-cd frontend && npm run lint && npm test && npm run build
+cd backend
+ruff check . && ruff format --check .
+pytest              # prints the coverage report; fails below 80%
 ```
 
-Backend tests run against the separate `jobbridge_test` database, apply the real Alembic migrations first, and empty every table after each test. Frontend unit tests cover the helpers: salary formatting, the URL filters, token expiry, safe redirects after sign-in, pagination, company monograms, city colours, application stage progress and the job form checks.
+Tests run against the separate `jobbridge_test` database, apply the real Alembic migrations first, and empty every table after each test.
+
+**Frontend unit tests** cover the helpers: salary formatting, URL filters, session timing, safe redirects, pagination, city colours, stage progress, the resume check and the job form.
+
+```bash
+cd frontend
+npm run lint && npm test && npm run build
+```
+
+**End-to-end tests** (Playwright) click through the real app in Chromium:
+
+1. A new candidate signs up, searches and applies with a PDF.
+2. A recruiter posts a job and shortlists that candidate.
+3. The candidate sees the notification and the new status.
+4. A session runs out mid-visit, and signing in again returns to the same page.
+
+```bash
+cd frontend
+npx playwright install chromium    # once
+npm run test:e2e                   # npx playwright show-report to see the results
+```
+
+The run starts its own API on port 8001 and a production build on port 5174, so it doesn't clash with `npm run dev`. It uses the test database, and resets and seeds it before every run. It needs the database running and the backend's `.venv` set up.
 
 ## Known limitations
 
 - The login token is kept in the browser's localStorage, which a cross-site scripting bug could read. The app escapes everything it renders and the API is strict about CORS; moving to an httpOnly cookie is a possible later step.
-- Pages show the latest data when they load or when you act; they don't update live while open.
-- No end-to-end browser tests in CI yet (Day 4).
+- Pages show the latest data when they load or when you act. The unread count checks every 30 seconds; nothing is pushed live.
+- The end-to-end tests run locally; running them in CI comes on Day 5.
 - Keyword search matches whole words (with stemming, so "engineers" finds "Engineer"), not partial words like "pyth".
 - Resumes are stored on the server's disk under `backend/uploads/`; a cloud deploy will need persistent storage.
-- No rate limiting on sign-in or uploads yet (Day 4).
+- Rate limits are counted in the API process's memory. That's right for one process; several would need a shared store such as Redis.
+- Resume checks catch the common dangers, but they don't replace a virus scanner.
 - No CI or live deployment yet (Day 5).

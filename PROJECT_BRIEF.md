@@ -18,7 +18,7 @@ JobBridge is a full-stack job portal.
 ## How I work on it
 
 - One feature at a time. Before the day ends, all tests and lint must pass.
-- Commit after each working feature, using Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`).
+- Commit after each working feature, with a commit message written as a plain sentence that says what changed (no `feat:`-style prefixes).
 - `README.md` stays short and accurate: what it is, the problem, stack, how to run, screenshots, known limitations.
 - `BUILDLOG.md` gets one entry per day: date, what was built, one decision and why, problems hit and how they were fixed, what's next.
 - Secrets live only in `.env` (gitignored). `.env.example` lists every setting with fake values.

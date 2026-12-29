@@ -87,3 +87,42 @@ I checked them on a scratch database with 100,000 jobs. The first page sorted by
 - *Checked in a real browser at 1440 px and 375 px, in light and dark mode:* every page fits a phone with no sideways scrolling, and the console shows no errors.
 
 **Next (Day 4):** security pass (rate limits, stricter upload checks, CORS), in-app notifications and saved jobs, Playwright end-to-end tests for the main journeys, 80%+ backend coverage.
+
+
+## Day 4: Security, notifications, saved jobs and end-to-end tests (2026-12-29)
+
+**Built**
+- **Security pass** (details under "What I checked" below): rate limits on sign-in and sign-up, exact-origin CORS checked at startup, plain error messages with no internals, stricter resume checks, a separate `token_expired` error, and security headers on every response.
+- **Notifications:** when a recruiter moves an application, the candidate gets a notification, saved in the same transaction as the status change. The header shows a bell with the unread count (checked every 30 seconds). The notifications page marks one as read when you open it, or all at once. Messages are written from the stored status when they're read, for example "Deccan Data Systems shortlisted you for Machine Learning Engineer."
+- **Saved jobs:** a bookmark on job rows and on the job page, and a Saved jobs page. Saving twice is harmless (one row per candidate and job). A job closed after you saved it stays in the list, marked closed, but a closed job can't be newly saved.
+- **Migration 0003** adds both tables, with a partial index on unread notifications so the header's count stays cheap. The seed now adds 7 notifications and 3 saved jobs.
+- **End-to-end tests:** 4 Playwright tests in Chromium. A new candidate signs up, searches and applies; a recruiter posts a job and shortlists them; the candidate sees the notification and the new status; and a session that runs out mid-visit returns you to the same page after signing in. The run starts its own API and a production build on separate ports, against the test database, which it resets and seeds first.
+- **Coverage:** the backend prints a coverage report on every test run and fails below 80%. It was already at 96% (with branch coverage), and new tests for the rare paths brought it to 100% of lines and branches (only the `if __name__ == "__main__":` guard is excluded): two applies racing each other, a database failure after the resume is stored, two sign-ups with the same email at once, a resume missing from disk, and the seed's command-line options.
+- **Tests:** backend 147 (57 more than Day 3), frontend unit 40 (8 more), end-to-end 4.
+
+**What I checked (security)**
+- *Rate limits:* sign-in allows 10 attempts per minute per email and address, and 30 per minute per address across all emails. Sign-up allows 10 per hour per address. Over the limit, the API answers 429 with `Retry-After` and a message like "Too many attempts. Try again in 57 seconds." Tests cover each limit, the window sliding, case changes in the email not dodging it, and old entries being cleared from memory.
+- *CORS:* only exact origins from `CORS_ORIGINS`. `*`, paths and trailing slashes stop the API from starting. A preflight from another site gets no CORS headers, and credentials are never allowed.
+- *Error bodies:* a test route that crashes with a "password" in its exception text gets a plain 500. The response has no exception text, type or traceback, and `debug` stays off.
+- *Uploads:* a PNG renamed to `.pdf` with a PDF content type is refused (415), as is a PDF without `%%EOF`, or one with `/JavaScript`, `/JS`, `/Launch` or `/EmbeddedFile`. A marker split across two read chunks is still found, and names that only start the same way (`/JSFont`) are allowed. The browser now also checks the first bytes before uploading.
+- *Tokens:* an expired token answers `token_expired`, and a forged or garbled one answers `not_authenticated`. A token "signed" with the `none` algorithm is refused. In the web app, an expired session sends you to sign in with a note, and then back.
+
+**Decision: notification messages are built when read, not stored.** The table keeps the new status and the application. The sentence is written from those when the list is loaded. That keeps the wording in one place, lets it change later without touching old rows, and means a job renamed after the fact shows its current title.
+
+**Bugs the tests found**
+
+1. *Signing up and then reloading the page signed you out.* Found by the first end-to-end test, which reloads right after sign-up.
+   - **Cause:** two problems together. The session check (`GET /me`) ran again on every page change, not once per load, because it depended on React Router's `navigate`, which changes after each navigation. And when that check failed for any reason, the app deleted the stored token. The reload cut one of those repeated checks off mid-request, the browser reported a network error, and the app treated that as a bad token.
+   - **Fix:** the check now runs once per page load (with `navigate` read through a ref), and only a real 401 from the API deletes the token. A dropped connection keeps it. A unit test covers which errors count, and a quick count showed the `/me` calls during four page changes went from 4 to 0.
+2. *A computer whose clock ran fast could never stay signed in.* Found by the session-expiry test, which moves the browser's clock forward an hour.
+   - **Symptom:** after signing in again, the user was immediately signed out, and the sign-in link pointed back at itself.
+   - **Cause:** the app compared the token's expiry (server time) with the computer's clock. With the clock an hour ahead, every fresh token already looked expired. The same check also threw away valid stored tokens on reload.
+   - **Fix:** after sign-in, the app times the session by the token's own lifetime (`exp − iat`, one hour), which doesn't depend on the local clock. Stored tokens are always checked with the API instead of being judged locally. An expiry on the sign-in page keeps that page's original `next` instead of nesting it.
+
+Other fixes from today's tests and checks:
+- After applying, "Application sent" was never visible, because the panel switched to "Your application" and removed the form that held the message. The confirmation now lives in the panel.
+- When a session ran out on a signed-in-only page, the page guard redirected first, without the "session expired" note. The guard now knows about the expiry.
+- Vite allows only one dev server per project, so the end-to-end run failed whenever `npm run dev` was open. The run now uses a production build with `vite preview`, which also means it tests what gets deployed.
+- The grey "Applied" badge disappeared on the grey apply panel; it has an outline now. On phones, the new bell pushed the signed-in header 19 px past the screen; the dark-mode switch moved into the phone menu.
+
+**Next (Day 5):** CI on GitHub Actions (lint, unit and end-to-end tests, build), deployment, and final docs.
