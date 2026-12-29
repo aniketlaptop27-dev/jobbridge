@@ -1,21 +1,38 @@
 import { describe, expect, it } from 'vitest'
-import { isExpired, safeNextPath, tokenExpiry } from './jwt'
+import { expiredSignInPath, msUntilExpiry, readClaims, safeNextPath } from './jwt'
 
 const token = (payload: object) => `header.${btoa(JSON.stringify(payload)).replace(/=+$/, '')}.signature`
 
-describe('token expiry', () => {
-  it('reads exp from the payload', () => {
-    expect(tokenExpiry(token({ sub: '1', exp: 1_900_000_000 }))).toBe(1_900_000_000)
+describe('session length', () => {
+  it('uses the lifetime of a new token, whatever the local clock says', () => {
+    const t = token({ sub: '1', iat: 1_000, exp: 4_600 }) // one hour
+    expect(msUntilExpiry(t, { fresh: true, nowMs: 1_000_000 })).toBe(3_600_000)
+    // A computer clock two hours ahead of the server: still a full hour.
+    expect(msUntilExpiry(t, { fresh: true, nowMs: 8_200_000 })).toBe(3_600_000)
   })
-  it('treats unreadable tokens as expired', () => {
-    expect(tokenExpiry('not-a-token')).toBeNull()
-    expect(isExpired('not-a-token')).toBe(true)
-    expect(isExpired(token({ sub: '1' }))).toBe(true)
+  it('uses the local clock for a restored token', () => {
+    const t = token({ iat: 1_000, exp: 4_600 })
+    expect(msUntilExpiry(t, { fresh: false, nowMs: 4_000_000 })).toBe(600_000)
   })
-  it('compares exp with the current time', () => {
-    const t = token({ exp: 1_000 })
-    expect(isExpired(t, 999_000)).toBe(false)
-    expect(isExpired(t, 1_000_000)).toBe(true)
+  it("leaves it to the server when the local clock says it's already past", () => {
+    const t = token({ iat: 1_000, exp: 4_600 })
+    expect(msUntilExpiry(t, { fresh: false, nowMs: 5_000_000 })).toBeNull()
+  })
+  it('gives up on tokens it cannot read', () => {
+    expect(msUntilExpiry('not-a-token', { fresh: true })).toBeNull()
+    expect(readClaims(token({ sub: '1' }))).toBeNull()
+  })
+})
+
+describe('where an expired session goes', () => {
+  it('back to the page you were on', () => {
+    expect(expiredSignInPath('/me/saved')).toBe('/login?expired=1&next=%2Fme%2Fsaved')
+    expect(expiredSignInPath('/jobs?q=react')).toBe('/login?expired=1&next=%2Fjobs%3Fq%3Dreact')
+  })
+  it("doesn't point the sign-in page at itself", () => {
+    expect(expiredSignInPath('/login?expired=1&next=%2Fme%2Fsaved')).toBe('/login?expired=1&next=%2Fme%2Fsaved')
+    expect(expiredSignInPath('/login')).toBe('/login?expired=1')
+    expect(expiredSignInPath('/register?next=https://evil.example')).toBe('/login?expired=1')
   })
 })
 

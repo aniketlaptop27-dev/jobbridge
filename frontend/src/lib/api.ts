@@ -1,5 +1,6 @@
 import type {
   Applicant,
+  AppNotification,
   ApplicationStatus,
   CitySummary,
   Company,
@@ -10,6 +11,7 @@ import type {
   PublicCompany,
   RecruiterJob,
   Role,
+  SavedJob,
   User,
 } from './types'
 
@@ -35,6 +37,11 @@ export class ApiError extends Error {
     for (const d of this.details) out[d.field] ??= cleanMessage(d.message)
     return out
   }
+}
+
+/** True only when the API itself refused the token (401), not for network or server errors. */
+export function isRejectedToken(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401
 }
 
 function cleanMessage(message: string): string {
@@ -173,6 +180,17 @@ export const api = {
     return getJson<MyApplication>(`/jobs/${jobId}/applications`, { method: 'POST', body: form })
   },
   myApplications: (signal?: AbortSignal) => getJson<MyApplication[]>('/me/applications', { signal }),
+
+  notifications: (signal?: AbortSignal) => getJson<AppNotification[]>('/me/notifications', { signal }),
+  unreadCount: (signal?: AbortSignal) => getJson<{ unread: number }>('/me/notifications/unread-count', { signal }),
+  markRead: (id: number) => getJson<{ unread: number }>(`/me/notifications/${id}/read`, { method: 'POST' }),
+  markAllRead: () => getJson<{ unread: number }>('/me/notifications/read-all', { method: 'POST' }),
+
+  savedJobs: (signal?: AbortSignal) => getJson<SavedJob[]>('/me/saved-jobs', { signal }),
+  saveJob: (jobId: number) => getJson<SavedJob>(`/me/saved-jobs/${jobId}`, { method: 'PUT' }),
+  unsaveJob: async (jobId: number) => {
+    await request(`/me/saved-jobs/${jobId}`, { method: 'DELETE' })
+  },
 
   myCompanies: (signal?: AbortSignal) => getJson<Company[]>('/recruiter/companies', { signal }),
   createCompany: (body: { name: string; website?: string; location?: string; description?: string }) =>

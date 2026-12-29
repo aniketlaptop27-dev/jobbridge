@@ -84,3 +84,16 @@ export type JobInput = {
   max_salary: number
   skills: string[]
 }
+
+export type AppNotification = {
+  id: number
+  kind: string
+  status: ApplicationStatus
+  message: string
+  application_id: number
+  job: { id: number; title: string; company_name: string }
+  read: boolean
+  created_at: string
+}
+
+export type SavedJob = { saved_at: string; job: Job }
