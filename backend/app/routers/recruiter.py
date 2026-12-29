@@ -24,6 +24,7 @@ from app.models import (
     Role,
     User,
 )
+from app.routers.me import notify_status_change
 from app.schemas import (
     ApplicantOut,
     CompanyCreate,
@@ -275,6 +276,7 @@ def change_status(
     application.history.append(
         ApplicationStatusHistory(from_status=current, to_status=body.status, changed_by_id=user.id)
     )
+    notify_status_change(db, application)
     db.commit()
     db.expire_all()
     return _applicant_out(owned_application(db, application_id, user))

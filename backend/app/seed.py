@@ -12,7 +12,7 @@ Companies and people are fictional; all emails use the reserved example.com doma
 import argparse
 import sys
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -25,7 +25,9 @@ from app.models import (
     Job,
     JobStatus,
     JobType,
+    Notification,
     Role,
+    SavedJob,
     User,
 )
 from app.security import hash_password
@@ -314,6 +316,9 @@ APPLICATIONS = [
     (2, 1, []),
 ]
 
+# (candidate, job): a few bookmarks so the saved jobs page isn't empty in the demo.
+SAVED_JOBS = [(0, 3), (0, 9), (1, 2)]
+
 
 def _sample_pdf(name: str) -> bytes:
     """A tiny valid one-page PDF that says whose resume it is."""
@@ -382,7 +387,8 @@ def seed(db: Session, password: str) -> dict[str, int]:
     db.add_all(jobs)
     db.flush()
 
-    applications = []
+    applications: list[Application] = []
+    notifications: list[Notification] = []
     for cand_i, job_i, path in APPLICATIONS:
         candidate, job = candidates[cand_i], jobs[job_i]
         stored = f"seed-{cand_i}-{job_i}.pdf"
@@ -393,15 +399,26 @@ def seed(db: Session, password: str) -> dict[str, int]:
             ApplicationStatusHistory(to_status=ApplicationStatus.APPLIED, changed_by=candidate)
         )
         previous = ApplicationStatus.APPLIED
-        for step in path:
+        for i, step in enumerate(path):
             new = ApplicationStatus(step)
             application.history.append(
                 ApplicationStatusHistory(from_status=previous, to_status=new, changed_by=recruiter)
             )
+            # Each move notifies the candidate. Older ones are read; the latest is still new.
+            notifications.append(
+                Notification(
+                    user_id=candidate.id,
+                    application=application,
+                    status=new,
+                    read_at=None if i == len(path) - 1 else func.now(),
+                )
+            )
             previous = new
         application.status = previous
         applications.append(application)
-    db.add_all(applications)
+    db.add_all(applications + notifications)
+    saved = [SavedJob(user_id=candidates[c].id, job_id=jobs[j].id) for c, j in SAVED_JOBS]
+    db.add_all(saved)
     db.commit()
     return {
         "recruiters": len(recruiters),
@@ -409,6 +426,8 @@ def seed(db: Session, password: str) -> dict[str, int]:
         "companies": len(companies),
         "jobs": len(jobs),
         "applications": len(applications),
+        "notifications": len(notifications),
+        "saved jobs": len(saved),
     }
 
 

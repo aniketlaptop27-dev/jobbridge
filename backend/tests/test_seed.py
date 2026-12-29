@@ -19,6 +19,8 @@ def test_seed_creates_demo_data_that_can_log_in(login):
         "companies": 3,
         "jobs": 20,
         "applications": 6,
+        "notifications": 7,
+        "saved jobs": 3,
     }
     assert {"Bengaluru", "Pune", "Hyderabad", "Remote"} <= locations
     assert closed == 2

@@ -193,3 +193,46 @@ class ApplicationStatusHistory(Base):
 
     application: Mapped[Application] = relationship(back_populates="history")
     changed_by: Mapped[User | None] = relationship()
+
+
+class Notification(TimestampMixin, Base):
+    """Something a user should know about. For now: a recruiter moved their application."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        # The header asks for the unread count on every page; this keeps that cheap.
+        Index("ix_notifications_unread", "user_id", postgresql_where=text("read_at IS NULL")),
+        Index("ix_notifications_user_newest", "user_id", text("created_at DESC"), text("id DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(40), server_default="status_changed")
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"), index=True
+    )
+    # The status the application moved to. The message is written from this when it's read.
+    status: Mapped[ApplicationStatus] = mapped_column(
+        _enum(ApplicationStatus, "application_status")
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    application: Mapped[Application] = relationship()
+
+
+class SavedJob(Base):
+    """A job a candidate bookmarked. Saving the same job twice is the same row."""
+
+    __tablename__ = "saved_jobs"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    job: Mapped[Job] = relationship()

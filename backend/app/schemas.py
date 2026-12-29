@@ -274,3 +274,29 @@ class CitySummary(BaseModel):
     location: str
     open_jobs: int
     top_salary: int
+
+
+class NotificationJob(BaseModel):
+    id: int
+    title: str
+    company_name: str
+
+
+class NotificationOut(BaseModel):
+    id: int
+    kind: str
+    status: ApplicationStatus
+    message: str
+    application_id: int
+    job: NotificationJob
+    read: bool
+    created_at: datetime
+
+
+class UnreadCount(BaseModel):
+    unread: int
+
+
+class SavedJobOut(BaseModel):
+    saved_at: datetime
+    job: JobOut
