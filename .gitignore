@@ -25,3 +25,8 @@ backend/uploads/
 Thumbs.db
 .vscode/
 .idea/
+
+# Playwright reports and traces
+frontend/test-results/
+frontend/playwright-report/
+frontend/dist-e2e/
