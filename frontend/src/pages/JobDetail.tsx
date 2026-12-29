@@ -4,13 +4,13 @@ import { Link, useLocation, useParams } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { ArrowLeft } from 'lucide-react'
 import { CompanyLogo } from '../components/CompanyLogo'
+import { SaveJobButton } from '../components/SaveJobButton'
 import { Alert, Chip, ErrorState, PageSpinner, StatusBadge } from '../components/ui'
 import { cityClasses } from '../lib/cityColour'
 import { ApiError, api } from '../lib/api'
 import { formatDate, formatSalary, JOB_TYPE_LABELS } from '../lib/format'
+import { resumeProblem } from '../lib/resume'
 import type { Job } from '../lib/types'
-
-const MAX_RESUME_BYTES = 2 * 1024 * 1024
 
 export function JobDetail() {
   const jobId = Number(useParams().jobId)
@@ -74,9 +74,13 @@ function JobView({ job }: { job: Job }) {
               <dd className="text-2xl font-bold tracking-tight sm:text-[1.9rem]">{formatDate(job.created_at)}</dd>
             </div>
           </dl>
-          {job.status === 'closed' ? (
-            <p className="mt-6 inline-flex rounded-full bg-black/20 px-4 py-1.5 text-sm font-bold">This job is closed</p>
-          ) : null}
+          <div className="mt-7 flex flex-wrap items-center gap-3">
+            {job.status === 'closed' ? (
+              <p className="inline-flex rounded-full bg-black/20 px-4 py-1.5 text-sm font-bold">This job is closed</p>
+            ) : (
+              <SaveJobButton jobId={job.id} title={job.title} size="lg" />
+            )}
+          </div>
         </div>
       </section>
 
@@ -124,6 +128,8 @@ function ApplyPanel({ job }: { job: Job }) {
     enabled: user?.role === 'candidate',
   })
   const existing = mine.data?.find((a) => a.job.id === job.id)
+  // The form unmounts once the application exists, so the confirmation lives here instead.
+  const [justApplied, setJustApplied] = useState(false)
 
   let body: React.ReactNode
   if (loading || (user?.role === 'candidate' && mine.isPending)) {
@@ -131,6 +137,11 @@ function ApplyPanel({ job }: { job: Job }) {
   } else if (existing) {
     body = (
       <>
+        {justApplied ? (
+          <div className="mb-3">
+            <Alert tone="success">Application sent. You can track it under My applications.</Alert>
+          </div>
+        ) : null}
         <p className="text-[15px] text-muted">You applied on {formatDate(existing.created_at)}.</p>
         <p className="mt-2 flex items-center gap-2 text-sm">
           Status: <StatusBadge status={existing.status} />
@@ -158,7 +169,7 @@ function ApplyPanel({ job }: { job: Job }) {
   } else if (user.role === 'recruiter') {
     body = <p className="text-[15px] text-muted">You're signed in as a recruiter. Candidates apply from this page.</p>
   } else {
-    body = <ApplyForm jobId={job.id} />
+    body = <ApplyForm jobId={job.id} onApplied={() => setJustApplied(true)} />
   }
 
   return (
@@ -169,7 +180,7 @@ function ApplyPanel({ job }: { job: Job }) {
   )
 }
 
-function ApplyForm({ jobId }: { jobId: number }) {
+function ApplyForm({ jobId, onApplied }: { jobId: number; onApplied: () => void }) {
   const queryClient = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -177,34 +188,28 @@ function ApplyForm({ jobId }: { jobId: number }) {
 
   const apply = useMutation({
     mutationFn: (resume: File) => api.apply(jobId, resume),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['my-applications'] }),
+    onSuccess: () => {
+      onApplied()
+      return queryClient.invalidateQueries({ queryKey: ['my-applications'] })
+    },
     onError: (err) => {
       setError(err instanceof ApiError ? (err.fieldErrors().resume ?? err.message) : 'Something went wrong. Please try again.')
     },
   })
 
-  // Checked here for a quick answer; the server checks again, including the file's content.
-  const check = (f: File | null): string | null => {
-    if (!f) return 'Choose your resume first.'
-    if (f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')) return 'Your resume must be a PDF.'
-    if (f.size > MAX_RESUME_BYTES) return 'Your resume must be 2 MB or smaller.'
-    if (f.size === 0) return 'That file is empty.'
-    return null
-  }
-
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const problem = check(file)
+    const problem = await resumeProblem(file)
     setError(problem)
-    if (problem) {
+    if (problem || !file) {
       inputRef.current?.focus()
       return
     }
-    apply.mutate(file!)
+    apply.mutate(file)
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form onSubmit={(e) => void onSubmit(e)} noValidate>
       <label htmlFor="resume" className="label">
         Resume (PDF, up to 2 MB)
       </label>
@@ -218,7 +223,8 @@ function ApplyForm({ jobId }: { jobId: number }) {
         onChange={(e) => {
           const f = e.target.files?.[0] ?? null
           setFile(f)
-          setError(f ? check(f) : null)
+          setError(null)
+          if (f) void resumeProblem(f).then(setError)
         }}
         className="block w-full rounded-2xl border-2 border-dashed border-subtle bg-surface p-3 text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-fg file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bg aria-[invalid=true]:border-chilli"
       />
@@ -226,11 +232,6 @@ function ApplyForm({ jobId }: { jobId: number }) {
         <p id="resume-error" role="alert" className="mt-2 text-sm font-medium text-chilli dark:text-rose-300">
           {error}
         </p>
-      ) : null}
-      {apply.isSuccess ? (
-        <div className="mt-3">
-          <Alert tone="success">Application sent. You can track it under My applications.</Alert>
-        </div>
       ) : null}
       <button type="submit" className="btn-primary mt-4 w-full" disabled={apply.isPending}>
         {apply.isPending ? 'Sending…' : 'Apply now'}
