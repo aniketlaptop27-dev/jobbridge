@@ -31,6 +31,7 @@ from sqlalchemy import text  # noqa: E402
 from alembic import command  # noqa: E402
 from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.routers.auth import LIMITERS  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -51,6 +52,8 @@ def migrated_database():
 @pytest.fixture(autouse=True)
 def clean_tables():
     yield
+    for limiter in LIMITERS:
+        limiter.reset()
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))

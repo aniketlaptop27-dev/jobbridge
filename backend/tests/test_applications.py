@@ -105,12 +105,15 @@ def test_size_limit(client, recruiter, post_job, auth_header, apply):
     job = post_job(recruiter())
     candidate = auth_header(email="cand@example.com")
 
-    too_big = apply(job["id"], candidate, content=b"%PDF-" + b"0" * (limit - 4))
+    end = b"\n%%EOF\n"
+    too_big = apply(job["id"], candidate, content=b"%PDF-" + b"0" * (limit - 4 - len(end)) + end)
     assert too_big.status_code == 413
     assert too_big.json()["error"]["code"] == "file_too_large"
     assert uploaded_files() == []  # partial file cleaned up
 
-    exactly_limit = apply(job["id"], candidate, content=b"%PDF-" + b"0" * (limit - 5))
+    exactly = b"%PDF-" + b"0" * (limit - 5 - len(end)) + end
+    assert len(exactly) == limit
+    exactly_limit = apply(job["id"], candidate, content=exactly)
     assert exactly_limit.status_code == 201
 
 

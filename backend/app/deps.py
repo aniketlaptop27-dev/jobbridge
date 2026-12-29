@@ -26,6 +26,11 @@ def get_current_user(
     try:
         payload = decode_access_token(credentials.credentials)
         user_id = int(payload["sub"])
+    except jwt.ExpiredSignatureError:
+        # A separate code, so the web app can say "your session expired" instead of a vague error.
+        raise unauthorized(
+            "Your session has expired. Sign in again.", code="token_expired"
+        ) from None
     except (jwt.InvalidTokenError, KeyError, ValueError):
         raise _unauthorized() from None
     user = db.get(User, user_id)
