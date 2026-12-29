@@ -1,4 +1,4 @@
-import { ChevronDown, FileText, LayoutDashboard, LogOut, Plus } from 'lucide-react'
+import { Bell, Bookmark, ChevronDown, FileText, LayoutDashboard, LogOut, Plus } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { User } from '../lib/types'
@@ -22,11 +22,13 @@ export function UserMenu({ user, onLogout }: { user: User; onLogout: () => void 
       ? [
           { label: 'Dashboard', to: '/recruiter', icon: LayoutDashboard },
           { label: 'Post a job', to: '/recruiter/jobs/new', icon: Plus },
-          { label: 'Log out', onSelect: onLogout, icon: LogOut },
+          { label: 'Sign out', onSelect: onLogout, icon: LogOut },
         ]
       : [
           { label: 'My applications', to: '/me/applications', icon: FileText },
-          { label: 'Log out', onSelect: onLogout, icon: LogOut },
+          { label: 'Saved jobs', to: '/me/saved', icon: Bookmark },
+          { label: 'Notifications', to: '/notifications', icon: Bell },
+          { label: 'Sign out', onSelect: onLogout, icon: LogOut },
         ]
 
   const focusItem = (index: number) => {

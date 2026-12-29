@@ -171,7 +171,7 @@ export function Jobs() {
               <ul>
                 {data.items.map((job) => (
                   <li key={job.id}>
-                    <JobRow job={job} showSkills />
+                    <JobRow job={job} showSkills showSave />
                   </li>
                 ))}
               </ul>

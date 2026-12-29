@@ -9,7 +9,9 @@ import { JobDetail } from './pages/JobDetail'
 import { Login } from './pages/Login'
 import { MyApplications } from './pages/MyApplications'
 import { NotFound } from './pages/NotFound'
+import { Notifications } from './pages/Notifications'
 import { Register } from './pages/Register'
+import { SavedJobs } from './pages/SavedJobs'
 import { Applicants } from './pages/recruiter/Applicants'
 import { Dashboard } from './pages/recruiter/Dashboard'
 import { JobFormPage } from './pages/recruiter/JobFormPage'
@@ -30,6 +32,22 @@ export function App() {
           element={
             <RequireRole role="candidate">
               <MyApplications />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="me/saved"
+          element={
+            <RequireRole role="candidate">
+              <SavedJobs />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="notifications"
+          element={
+            <RequireRole role="candidate">
+              <Notifications />
             </RequireRole>
           }
         />

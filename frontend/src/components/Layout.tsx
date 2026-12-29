@@ -5,6 +5,7 @@ import { useAuth } from '../auth/useAuth'
 import { useTheme } from '../theme/theme'
 import { HealthStatus } from './HealthStatus'
 import { Logo } from './Logo'
+import { NotificationBell } from './NotificationBell'
 import { UserMenu } from './UserMenu'
 
 const NAV = [
@@ -13,9 +14,23 @@ const NAV = [
   { to: '/employers', label: 'For employers' },
 ]
 
-function ThemeToggle() {
+/** The icon button in the header on wider screens; a full-width row in the phone menu. */
+function ThemeToggle({ inMenu = false }: { inMenu?: boolean }) {
   const { theme, toggle } = useTheme()
   const dark = theme === 'dark'
+  const icon = dark ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />
+  if (inMenu) {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        aria-pressed={dark}
+        className="flex items-center gap-3 rounded-2xl px-4 py-3 text-left text-base font-semibold text-fg hover:bg-surface-2"
+      >
+        {icon} Dark mode
+      </button>
+    )
+  }
   return (
     <button
       type="button"
@@ -23,9 +38,9 @@ function ThemeToggle() {
       aria-pressed={dark}
       aria-label="Dark mode"
       title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="inline-flex size-11 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-fg"
+      className="hidden size-11 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-fg md:inline-flex"
     >
-      {dark ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />}
+      {icon}
     </button>
   )
 }
@@ -80,6 +95,7 @@ export function Layout() {
 
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <ThemeToggle />
+            {!loading && user?.role === 'candidate' ? <NotificationBell /> : null}
             {loading ? null : user ? (
               <UserMenu user={user} onLogout={() => logout()} />
             ) : (
@@ -119,6 +135,7 @@ export function Layout() {
                   {item.label}
                 </NavLink>
               ))}
+              <ThemeToggle inMenu />
               {!user && !loading ? (
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:hidden">
                   <Link to="/login" className="btn-secondary">

@@ -86,7 +86,7 @@ export function Home() {
           <ul>
             {latest.data.items.map((job) => (
               <li key={job.id}>
-                <JobRow job={job} />
+                <JobRow job={job} showSave />
               </li>
             ))}
           </ul>
