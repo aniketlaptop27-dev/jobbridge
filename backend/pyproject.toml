@@ -14,4 +14,14 @@ ignore = ["B008"]  # FastAPI's Depends() in default arguments is the intended pa
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# Every run prints the coverage report, and fails if coverage drops below 80%.
+addopts = "-q --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+exclude_also = ['if __name__ == "__main__":']
