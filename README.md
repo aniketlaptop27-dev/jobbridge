@@ -1,31 +1,138 @@
 # JobBridge
 
-A full-stack job portal for India's tech hiring. Candidates search jobs, apply with a PDF resume and track every application's status. Recruiters manage their company, post jobs and move applicants through stages.
+A full-stack job portal for India's tech hiring. Candidates search jobs with the salary on every listing, apply with a PDF resume and follow each application through its stages. Recruiters post jobs and move applicants from applied to offer.
 
-> **Status: Day 4 of 5.** The API and the web app are working: job search, applying with a PDF resume, the application tracker with notifications, saved jobs, and the recruiter dashboard with the applicant pipeline. A security pass is done, the backend has 100% test coverage, and Playwright tests cover the main journeys end to end. CI and a live deployment come next (the full plan is in `PROJECT_BRIEF.md`).
+**Live demo: https://YOUR-APP.vercel.app** (API: https://YOUR-API.onrender.com/docs)
+
+> The demo runs on free hosting. After 15 quiet minutes the API goes to sleep, so the first visit can take up to a minute to load. The app shows a "waking up the server" note while it does.
 
 ![JobBridge home page: "Pick a city. Find the job." with city tiles and the newest jobs](docs/screenshots/home.png)
 
+## Try it
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Candidate | `sneha.joshi@example.com` | `JobBridge-Demo-2026` |
+| Recruiter | `priya.nair@example.com` | `JobBridge-Demo-2026` |
+
+Sign in as Priya, move one of Sneha's applications to the next stage, then sign in as Sneha and check the bell. Other visitors use the same accounts, so the data may have changed since the last reset.
+
 ## The problem
 
-Freshers apply to dozens of jobs and lose track of where each application stands, while small recruiting teams juggle applicants in spreadsheets. JobBridge gives both sides one place: candidates see every status change, and recruiters see every applicant for every job.
+Freshers apply to dozens of jobs and lose track of where each application stands, and many listings hide the pay behind "competitive". Small recruiting teams, meanwhile, juggle applicants in spreadsheets. JobBridge gives both sides one place: every job shows its salary range, candidates see every status change as it happens, and recruiters see every applicant for every job.
 
-## What you can do
+## Features
 
 **Candidates**
-- Search by keyword and location from the home page, then narrow down by job type, minimum salary and company, sorted by newest or highest pay. The filters live in the URL, so a search can be bookmarked or shared.
-- Browse the companies that are hiring and jump to their jobs.
-- Open a job, apply with a PDF resume (checked before upload and again on the server), and see the application's status straight away.
-- Track every application, with a timeline of each stage.
-- Get a notification when a recruiter moves an application. The bell in the header shows how many are unread.
-- Save jobs with the bookmark and come back to them later.
+- Search by keyword and city, then filter by job type, minimum salary (in LPA) and company, sorted by newest or highest pay. Filters live in the URL, so a search can be bookmarked or shared.
+- Apply with a PDF resume. It's checked in the browser and again on the server.
+- Follow every application on a four-stage track (applied, shortlisted, interview, offer) with dated history.
+- Get a notification when a recruiter moves an application; the bell in the header shows the unread count.
+- Save jobs with a bookmark, and browse the companies that are hiring.
 
 **Recruiters**
 - Add a company, then post, edit and close jobs.
-- See every job with its applicant count, filtered by open or closed.
-- Review applicants, download resumes, and move people through applied → shortlisted → interview → offer, or not selected. Final stages ask for confirmation first.
+- See each job's applicant count, filtered by open or closed.
+- Read and download resumes, and move people through the stages. Only the allowed next stages are offered, and offer and not selected ask for confirmation.
 
-**Everyone:** light and dark mode (it follows your system setting until you choose), a keyboard-friendly account menu, and layouts that work down to a 375 px phone.
+**Everyone:** light and dark mode, keyboard-friendly menus, and layouts that work down to a 375 px phone.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    browser(["Candidate or recruiter<br/>in a browser"])
+
+    subgraph vercel["Vercel"]
+        web["React app<br/>static build"]
+    end
+
+    subgraph render["Render (Docker)"]
+        api["FastAPI<br/>REST API, JWT auth,<br/>rate limits"]
+    end
+
+    subgraph neon["Neon"]
+        db[("PostgreSQL 16<br/>users, jobs, applications,<br/>resumes, notifications")]
+    end
+
+    repo[("GitHub repo")]
+    ci["GitHub Actions<br/>lint, tests, e2e, Docker"]
+
+    browser -- "HTTPS" --> web
+    web -- "JSON + Bearer token" --> api
+    api -- "SQLAlchemy / psycopg" --> db
+    repo -- "every push" --> ci
+    repo -. "auto-deploy" .-> web
+    repo -. "auto-deploy" .-> api
+```
+
+- The **frontend** is a static React build. It talks to the API only, with the JWT in an `Authorization` header.
+- The **API** checks every request (auth, role, ownership), applies the application-stage rules, and writes a notification in the same transaction as each status change.
+- **PostgreSQL** holds everything, resumes included. Free hosts wipe their disk on restart, and keeping the PDF in the same transaction as the application means a failed apply leaves nothing behind. Job search uses a full-text index.
+- **GitHub Actions** runs lint, type checks, unit and API tests, the Playwright journeys and a Docker build on every push and pull request.
+
+## Stack
+
+| Part | Tech |
+| --- | --- |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, PyJWT, Argon2 password hashing |
+| Frontend | React 18, TypeScript (strict), Vite, Tailwind CSS v4, React Router, TanStack Query, Lucide icons, Bricolage Grotesque |
+| Tests | pytest with coverage, Vitest, Playwright |
+| Quality | Ruff, ESLint, TypeScript checks, GitHub Actions |
+| Run and deploy | Docker (multi-stage, non-root), Docker Compose, Render, Vercel, Neon |
+
+## Run it locally
+
+### Everything in Docker (one command)
+
+You need Docker Desktop.
+
+```bash
+cp .env.example .env          # then set JWT_SECRET and SEED_USER_PASSWORD
+docker compose up --build
+```
+
+Open http://localhost:8080. The API is on http://localhost:8000 (docs at `/docs`). The first start runs the migrations and loads the demo data. Sign in with the demo emails above and your `SEED_USER_PASSWORD`.
+
+### For development
+
+You need Python 3.12, Node.js 20+ and Docker Desktop (for PostgreSQL).
+
+```bash
+cp .env.example .env               # set JWT_SECRET and SEED_USER_PASSWORD
+docker compose up -d db            # PostgreSQL only (creates jobbridge and jobbridge_test)
+
+cd backend
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+alembic upgrade head
+python -m app.seed                 # demo data; --reset starts over
+uvicorn app.main:app --reload      # http://localhost:8000
+
+cd ../frontend                     # in a second terminal
+npm install
+npm run dev                        # http://localhost:5173
+```
+
+Demo users (password = your `SEED_USER_PASSWORD`): recruiters `priya.nair@example.com` and `rohan.kulkarni@example.com`; candidates `sneha.joshi@example.com`, `arjun.reddy@example.com` and `meera.iyer@example.com`.
+
+After pulling changes: `pip install -r requirements-dev.txt`, `alembic upgrade head` and `python -m app.seed --reset` in `backend/`, and `npm install` in `frontend/`.
+
+## Tests
+
+| Suite | What it covers | Run it |
+| --- | --- | --- |
+| Backend (pytest) | Every endpoint, the stage rules, permissions, uploads, rate limits, races between two requests; 100% line and branch coverage, and the run fails below 80% | `cd backend && pytest` |
+| Frontend unit (Vitest) | URL filters, salary formatting, session timing, safe redirects, resume checks, city colours, stage progress | `cd frontend && npm test` |
+| End-to-end (Playwright) | A candidate signs up and applies; a recruiter posts a job and shortlists them; the candidate sees the notification; an expired session returns you to the same page | `cd frontend && npx playwright install chromium` once, then `npm run test:e2e` |
+| Lint and types | Ruff (lint and format), ESLint, `tsc -b` | `ruff check . && ruff format --check .` and `npm run lint && npx tsc -b` |
+
+The backend tests use the separate `jobbridge_test` database, run the real migrations first and empty every table after each test. The end-to-end run starts its own API (port 8001) and a production build (port 5174) against that test database, resetting and seeding it first, so it can run while `npm run dev` is open.
+
+CI runs all of this, plus a Docker build of the whole app, on every push and pull request: see `.github/workflows/ci.yml`.
+
+## Screenshots
 
 | Job search | Job page and apply |
 | --- | --- |
@@ -43,48 +150,9 @@ Freshers apply to dozens of jobs and lose track of where each application stands
 | --- | --- | --- |
 | ![Home page in dark mode](docs/screenshots/home-dark.png) | ![Home page on a phone](docs/screenshots/home-mobile.png) | ![Candidate's applications on a phone](docs/screenshots/my-applications-mobile.png) |
 
-## Stack
-
-| Part | Tech |
-| --- | --- |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, JWT (PyJWT), Argon2 password hashing |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, React Router, TanStack Query, Lucide icons, Bricolage Grotesque font (bundled, works offline) |
-| Quality | pytest with coverage, Vitest, Playwright, Ruff, ESLint, TypeScript strict mode |
-| Local infra | Docker Compose for PostgreSQL |
-
-## Run it locally
-
-You need Python 3.12, Node.js 20+ and Docker Desktop.
-
-```bash
-# 1. Settings: copy the example and change JWT_SECRET and SEED_USER_PASSWORD
-cp .env.example .env
-
-# 2. Database (creates jobbridge and jobbridge_test)
-docker compose up -d
-
-# 3. Backend
-cd backend
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-alembic upgrade head
-python -m app.seed                 # demo data; add --reset to start over
-uvicorn app.main:app --reload      # http://localhost:8000, API docs at /docs
-
-# 4. Frontend (new terminal)
-cd frontend
-npm install
-npm run dev                        # http://localhost:5173
-```
-
-Demo users (password = your `SEED_USER_PASSWORD`): recruiters `priya.nair@example.com` and `rohan.kulkarni@example.com`, candidates `sneha.joshi@example.com`, `arjun.reddy@example.com` and `meera.iyer@example.com`. The seed also creates 6 applications at different stages, each with a small sample resume.
-
-After pulling new changes, run `pip install -r requirements-dev.txt`, `alembic upgrade head` and `python -m app.seed --reset` in `backend/`, and `npm install` in `frontend/`.
-
 ## API
 
-Open http://localhost:8000/docs to try every endpoint. To call a protected one there, log in with `POST /auth/login`, copy the `access_token`, click **Authorize** and paste it.
+Open http://localhost:8000/docs to try every endpoint. To call a protected one there, sign in with `POST /auth/login`, copy the `access_token`, click **Authorize** and paste it.
 
 | Method | Path | Who | What it does |
 | --- | --- | --- | --- |
@@ -133,51 +201,28 @@ Validation errors (422) also include `details`, a list of `{field, message}`. Ot
 - **Sign-in and sign-up are rate limited:** 10 sign-in attempts per minute for one email from one address, three times that from one address across all emails, and 10 sign-ups per hour from one address. Going over answers 429 with a `Retry-After` header. The limits are settings (`LOGIN_RATE_LIMIT`, `REGISTER_RATE_LIMIT`).
 - **CORS allows only the exact origins in `CORS_ORIGINS`.** The API refuses to start if that setting holds `*`, a path or a trailing slash.
 - **Errors never show internals.** A crash answers with a plain message, and the details go to the server log only.
-- **Resumes are judged by their bytes, not their name.** A file must start with `%PDF-`, end with `%%EOF`, stay under 2 MB, and contain no scripts, launch actions or embedded files. It is stored under a random name.
+- **Resumes are judged by their bytes, not their name.** A file must start with `%PDF-`, end with `%%EOF`, stay under 2 MB, and contain no scripts, launch actions or embedded files. It is stored in the database, never under the uploaded file name.
 - **Expired sessions end cleanly.** An expired token gets its own error code (`token_expired`). The web app sends you to sign in with a short note, then back to the page you were on.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`.
 
-## Tests
+## Deployment
 
-**Backend** (needs the database running):
-
-```bash
-cd backend
-ruff check . && ruff format --check .
-pytest              # prints the coverage report; fails below 80%
-```
-
-Tests run against the separate `jobbridge_test` database, apply the real Alembic migrations first, and empty every table after each test.
-
-**Frontend unit tests** cover the helpers: salary formatting, URL filters, session timing, safe redirects, pagination, city colours, stage progress, the resume check and the job form.
-
-```bash
-cd frontend
-npm run lint && npm test && npm run build
-```
-
-**End-to-end tests** (Playwright) click through the real app in Chromium:
-
-1. A new candidate signs up, searches and applies with a PDF.
-2. A recruiter posts a job and shortlists that candidate.
-3. The candidate sees the notification and the new status.
-4. A session runs out mid-visit, and signing in again returns to the same page.
-
-```bash
-cd frontend
-npx playwright install chromium    # once
-npm run test:e2e                   # npx playwright show-report to see the results
-```
-
-The run starts its own API on port 8001 and a production build on port 5174, so it doesn't clash with `npm run dev`. It uses the test database, and resets and seeds it before every run. It needs the database running and the backend's `.venv` set up.
+The live demo runs on free plans: the frontend on Vercel, the API on Render (built from `backend/Dockerfile`, configured by `render.yaml`) and PostgreSQL on Neon. The container runs the migrations on every start and loads the demo data into an empty database. [`docs/DEPLOY.md`](docs/DEPLOY.md) has the step-by-step setup.
 
 ## Known limitations
 
-- The login token is kept in the browser's localStorage, which a cross-site scripting bug could read. The app escapes everything it renders and the API is strict about CORS; moving to an httpOnly cookie is a possible later step.
-- Pages show the latest data when they load or when you act. The unread count checks every 30 seconds; nothing is pushed live.
-- The end-to-end tests run locally; running them in CI comes on Day 5.
-- Keyword search matches whole words (with stemming, so "engineers" finds "Engineer"), not partial words like "pyth".
-- Resumes are stored on the server's disk under `backend/uploads/`; a cloud deploy will need persistent storage.
-- Rate limits are counted in the API process's memory. That's right for one process; several would need a shared store such as Redis.
-- Resume checks catch the common dangers, but they don't replace a virus scanner.
-- No CI or live deployment yet (Day 5).
+- **Cold starts:** the free API sleeps after 15 idle minutes and takes up to a minute to wake.
+- **Shared demo accounts:** anyone can change the demo data. Reset it with `python -m app.seed --reset` against the live database.
+- **Token storage:** the sign-in token sits in `localStorage`, which a cross-site scripting bug could read. The app escapes everything it renders and CORS is strict; an httpOnly cookie would be the next step.
+- **Polling, not live updates:** the unread count checks every 30 seconds.
+- **In-memory rate limits:** fine for the single API process the demo runs; several processes would need Redis.
+- **Resume checks:** they catch scripts and embedded files, but they don't replace a virus scanner.
+- **Search:** it matches whole words (with stemming, so "engineers" finds "Engineer"), not partial words like "pyth".
+
+## Future ideas
+
+- Email notifications, and a weekly digest of new jobs matching a saved search.
+- Recruiter notes and interview scheduling on each applicant.
+- Resume parsing to pre-fill a candidate profile and suggest matching jobs.
+- Object storage (S3 or R2) for resumes once files get bigger.
+- A nightly job that resets the demo data.

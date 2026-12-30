@@ -7,7 +7,7 @@ My plan for building JobBridge in five daily stages. Each day starts by rereadin
 JobBridge is a full-stack job portal.
 
 - **Users:** candidates (search jobs, apply with a PDF resume, track status) and recruiters (company profile, post/edit/close jobs, review applicants, move them through stages).
-- **Stack:** monorepo with `backend/` (Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, pytest, Ruff) and `frontend/` (React 18, TypeScript, Vite, Tailwind, React Router, TanStack Query, ESLint). `docker-compose.yml` runs PostgreSQL locally.
+- **Stack:** monorepo with `backend/` (Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, pytest, Ruff) and `frontend/` (React 18, TypeScript, Vite, Tailwind, React Router, TanStack Query, ESLint). `docker-compose.yml` runs the whole app (or just PostgreSQL for development).
 - **Plan:**
   1. Day 1: foundation + auth
   2. Day 2: jobs and applications API
