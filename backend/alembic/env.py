@@ -13,7 +13,9 @@ if config.config_file_name is not None:
 
 # Tests pass their own URL with -x / attributes; otherwise use the app's DATABASE_URL.
 if not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", get_settings().database_url)
+    # "%" must be doubled: Alembic's config treats it as the start of a placeholder, and
+    # URL-encoded passwords can contain it.
+    config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

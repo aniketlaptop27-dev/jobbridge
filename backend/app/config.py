@@ -22,13 +22,21 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=60, gt=0)
     cors_origins: str = "http://localhost:5173"
     seed_user_password: str | None = None
-    # Where resumes are stored. Relative paths are resolved from backend/.
-    upload_dir: Path = Path("uploads")
     max_resume_bytes: int = 2 * 1024 * 1024  # 2 MB
     # Sign-in attempts per minute for one email from one address. One address gets 3x this
     # across all emails. Sign-ups per hour from one address.
     login_rate_limit: int = Field(default=10, gt=0)
     register_rate_limit: int = Field(default=10, gt=0)
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg(cls, value: str) -> str:
+        """Hosts like Neon and Render give postgres:// or postgresql:// URLs. Accept them as
+        they are and point SQLAlchemy at the psycopg 3 driver."""
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+psycopg://" + value[len(prefix) :]
+        return value
 
     @field_validator("cors_origins")
     @classmethod
@@ -40,12 +48,6 @@ class Settings(BaseSettings):
             if origin and not _ORIGIN.fullmatch(origin):
                 raise ValueError(f"CORS_ORIGINS has an invalid origin: {origin!r}")
         return value
-
-    @property
-    def upload_path(self) -> Path:
-        path = self.upload_dir if self.upload_dir.is_absolute() else BACKEND_DIR / self.upload_dir
-        path.mkdir(parents=True, exist_ok=True)
-        return path
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -154,7 +155,6 @@ class Application(TimestampMixin, Base):
     candidate_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    resume_path: Mapped[str] = mapped_column(String(300))
     status: Mapped[ApplicationStatus] = mapped_column(
         _enum(ApplicationStatus, "application_status"),
         server_default=ApplicationStatus.APPLIED.value,
@@ -165,6 +165,10 @@ class Application(TimestampMixin, Base):
 
     job: Mapped[Job] = relationship(back_populates="applications")
     candidate: Mapped[User] = relationship()
+    # Loaded only when asked for (lists of applications never pull the PDF bytes).
+    resume: Mapped["Resume | None"] = relationship(
+        back_populates="application", lazy="raise_on_sql", cascade="all, delete-orphan"
+    )
     history: Mapped[list["ApplicationStatusHistory"]] = relationship(
         back_populates="application",
         # id breaks ties: changes made in one transaction share the same changed_at.
@@ -236,3 +240,26 @@ class SavedJob(Base):
     )
 
     job: Mapped[Job] = relationship()
+
+
+class Resume(Base):
+    """An application's resume PDF, kept in the database.
+
+    In the database rather than on disk because free hosts wipe their disk on every restart,
+    and because the resume and its application then save in one transaction: a failed apply
+    can't leave a stray file behind.
+    """
+
+    __tablename__ = "resumes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"), unique=True
+    )
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    size_bytes: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    application: Mapped[Application] = relationship(back_populates="resume")

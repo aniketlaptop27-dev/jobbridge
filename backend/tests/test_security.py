@@ -12,7 +12,7 @@ from app.config import Settings, get_settings
 from app.errors import register_error_handlers
 from app.ratelimit import RateLimiter
 from app.storage import _CHUNK
-from tests.conftest import PDF_BYTES, uploaded_files
+from tests.conftest import PDF_BYTES, stored_resumes
 
 # ---------- the rate limiter itself ----------
 
@@ -196,14 +196,14 @@ def test_png_renamed_to_pdf_is_refused(apply, job_and_candidate):
     job_id, headers = job_and_candidate
     res = apply(job_id, headers, content=PNG, filename="resume.pdf", content_type="application/pdf")
     assert res.status_code == 415
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
 def test_pdf_without_an_end_is_refused(apply, job_and_candidate):
     job_id, headers = job_and_candidate
     res = apply(job_id, headers, content=b"%PDF-1.4\n1 0 obj << >> endobj\n")
     assert res.status_code == 415
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
 @pytest.mark.parametrize("marker", [b"/JavaScript", b"/JS", b"/Launch", b"/EmbeddedFile"])
@@ -213,7 +213,7 @@ def test_pdf_with_active_content_is_refused(apply, job_and_candidate, marker):
     res = apply(job_id, headers, content=content)
     assert res.status_code == 422
     assert res.json()["error"]["code"] == "unsafe_file"
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
 def test_marker_split_across_two_chunks_is_still_found(apply, job_and_candidate):
@@ -228,3 +228,18 @@ def test_names_that_only_start_like_a_marker_are_fine(apply, job_and_candidate):
     job_id, headers = job_and_candidate
     content = PDF_BYTES.replace(b"/Catalog", b"/Catalog /JSFont /Launcher")
     assert apply(job_id, headers, content=content).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "postgres://u:p@ep-cool-1.neon.tech/jobbridge?sslmode=require",
+        "postgresql://u:p@ep-cool-1.neon.tech/jobbridge?sslmode=require",
+        "postgresql+psycopg://u:p@ep-cool-1.neon.tech/jobbridge?sslmode=require",
+    ],
+)
+def test_host_database_urls_are_accepted_as_pasted(given):
+    s = Settings(jwt_secret="x" * 40, database_url=given)
+    assert (
+        s.database_url == "postgresql+psycopg://u:p@ep-cool-1.neon.tech/jobbridge?sslmode=require"
+    )

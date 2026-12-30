@@ -52,5 +52,4 @@ export const backendEnv: Record<string, string> = {
   DATABASE_URL: testDb,
   SEED_USER_PASSWORD: SEED_PASSWORD,
   CORS_ORIGINS: WEB_URL,
-  UPLOAD_DIR: 'uploads/e2e',
 }

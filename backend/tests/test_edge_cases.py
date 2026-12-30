@@ -1,7 +1,7 @@
 """Rare paths: two requests racing each other, failed saves, missing files and the seed CLI."""
 
-import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 import app.routers.applications as applications_router
@@ -10,35 +10,35 @@ from app import seed as seed_module
 from app.config import get_settings
 from app.db import SessionLocal
 from app.main import app
-from app.models import Application, Role, User
-from app.storage import resume_path, save_resume
-from tests.conftest import PDF_BYTES, uploaded_files
+from app.models import Application, Resume, Role, User
+from app.storage import read_resume
+from tests.conftest import PDF_BYTES, stored_resumes
 
 
 def test_double_click_on_apply_keeps_one_application_and_no_stray_file(
     client, recruiter, post_job, auth_header, apply, monkeypatch
 ):
     """The first request's check passes, then a second request commits first.
-    The unique constraint catches it, and the first request's stored file is removed."""
+    The unique constraint catches it, and the first request's resume is never saved."""
     job = post_job(recruiter())
     headers = auth_header(email="cand@example.com")
     candidate_id = client.get("/me", headers=headers).json()["id"]
 
-    async def save_then_lose_the_race(upload):
-        name = await save_resume(upload)
+    async def read_then_lose_the_race(upload):
+        pdf = await read_resume(upload)
         with SessionLocal() as other:  # the other click, committing in between
-            other.add(Application(job_id=job["id"], candidate_id=candidate_id, resume_path="x.pdf"))
+            other.add(Application(job_id=job["id"], candidate_id=candidate_id))
             other.commit()
-        return name
+        return pdf
 
-    monkeypatch.setattr(applications_router, "save_resume", save_then_lose_the_race)
+    monkeypatch.setattr(applications_router, "read_resume", read_then_lose_the_race)
     res = apply(job["id"], headers)
     assert res.status_code == 409
     assert res.json()["error"]["code"] == "already_applied"
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
-def test_failed_save_removes_the_stored_resume(recruiter, post_job, auth_header, monkeypatch):
+def test_failed_save_keeps_no_resume(recruiter, post_job, auth_header, monkeypatch):
     job = post_job(recruiter())
     headers = auth_header(email="cand@example.com")
 
@@ -55,7 +55,7 @@ def test_failed_save_removes_the_stored_resume(recruiter, post_job, auth_header,
     assert res.status_code == 500
     assert res.json()["error"]["code"] == "internal_error"
     assert "connection lost" not in res.text
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
 def test_two_sign_ups_with_one_email_at_once(register, monkeypatch):
@@ -87,17 +87,12 @@ def test_missing_resume_file_is_a_clear_404(client, recruiter, post_job, auth_he
     [applicant] = client.get(
         f"/recruiter/jobs/{job['id']}/applications", headers=rec["headers"]
     ).json()
-    for stored in uploaded_files():
-        stored.unlink()  # e.g. the uploads folder was wiped
+    with SessionLocal() as db:  # e.g. an application from before resumes were kept in the db
+        db.execute(delete(Resume))
+        db.commit()
     res = client.get(applicant["resume_url"], headers=rec["headers"])
     assert res.status_code == 404
     assert res.json()["error"]["message"] == "Resume file not found"
-
-
-@pytest.mark.parametrize("name", ["../secret.pdf", "sub/dir.pdf", "resume.exe", ""])
-def test_stored_names_must_be_plain_pdf_file_names(name):
-    with pytest.raises(ValueError):
-        resume_path(name)
 
 
 def test_recruiter_with_no_jobs_gets_an_empty_list(client, recruiter):

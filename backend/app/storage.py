@@ -1,13 +1,9 @@
-"""Resume files: checked, then stored under UPLOAD_DIR with a random name.
+"""Resume uploads: read and checked here, then saved in the database with the application.
 
-The database only keeps the random file name, never a path from the user, so a crafted
-file name can't write or read outside the upload folder.
+The uploaded file name is never used, so it can't point anywhere.
 """
 
-import os
 import re
-import secrets
-from pathlib import Path
 
 from fastapi import UploadFile, status
 
@@ -48,8 +44,8 @@ def _active_content() -> AppError:
     )
 
 
-async def save_resume(upload: UploadFile) -> str:
-    """Validates the upload and stores it. Returns the stored file name."""
+async def read_resume(upload: UploadFile) -> bytes:
+    """Reads the upload and checks it. Returns the PDF's bytes (at most MAX_RESUME_BYTES)."""
     settings = get_settings()
     limit = settings.max_resume_bytes
 
@@ -64,42 +60,23 @@ async def save_resume(upload: UploadFile) -> str:
     if head != PDF_MAGIC:
         raise _not_pdf()
 
-    # 3. Size: stream to a temp file and stop as soon as the limit is passed,
-    #    so a huge upload is never held in memory.
-    # 4. While streaming, look for active content. Each chunk is checked together with the end
+    # 3. Size: read in chunks and stop as soon as the limit is passed, so an oversized
+    #    upload is never read in full. At most 2 MB is held in memory.
+    # 4. While reading, look for active content. Each chunk is checked together with the end
     #    of the previous one, so a marker split across two chunks is still found.
-    name = f"{secrets.token_hex(16)}.pdf"
-    final = settings.upload_path / name
-    temp = final.with_suffix(".part")
+    parts = [head]
     size = len(head)
     tail = head
-    try:
-        with temp.open("wb") as out:
-            out.write(head)
-            while chunk := await upload.read(_CHUNK):
-                size += len(chunk)
-                if size > limit:
-                    raise _too_large(limit)
-                window = tail[-_OVERLAP:] + chunk
-                if ACTIVE_CONTENT.search(window):
-                    raise _active_content()
-                out.write(chunk)
-                tail = window[-1024:]
-        # 5. A complete PDF ends with %%EOF (some writers add a little after it).
-        if PDF_END not in tail[-1024:]:
-            raise _not_pdf()
-        os.replace(temp, final)
-    finally:
-        temp.unlink(missing_ok=True)
-    return name
-
-
-def resume_path(name: str) -> Path:
-    """Absolute path of a stored resume. Refuses anything that isn't a plain file name."""
-    if Path(name).name != name or not name.endswith(".pdf"):
-        raise ValueError("invalid stored resume name")
-    return get_settings().upload_path / name
-
-
-def delete_resume(name: str) -> None:
-    resume_path(name).unlink(missing_ok=True)
+    while chunk := await upload.read(_CHUNK):
+        size += len(chunk)
+        if size > limit:
+            raise _too_large(limit)
+        window = tail[-_OVERLAP:] + chunk
+        if ACTIVE_CONTENT.search(window):
+            raise _active_content()
+        parts.append(chunk)
+        tail = window[-1024:]
+    # 5. A complete PDF ends with %%EOF (some writers add a little after it).
+    if PDF_END not in tail[-1024:]:
+        raise _not_pdf()
+    return b"".join(parts)

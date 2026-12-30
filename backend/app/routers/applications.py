@@ -14,11 +14,12 @@ from app.models import (
     ApplicationStatusHistory,
     Job,
     JobStatus,
+    Resume,
     Role,
     User,
 )
 from app.schemas import MyApplicationOut
-from app.storage import delete_resume, save_resume
+from app.storage import read_resume
 
 router = APIRouter(tags=["applications"])
 candidate_only = require_role(Role.CANDIDATE)
@@ -59,9 +60,11 @@ async def apply_to_job(
     if already is not None:
         raise conflict("already_applied", "You have already applied to this job")
 
-    # Checked and stored only after the cheap checks above pass.
-    stored_name = await save_resume(resume)
-    application = Application(job_id=job_id, candidate_id=user.id, resume_path=stored_name)
+    # Read and checked only after the cheap checks above pass.
+    pdf = await read_resume(resume)
+    application = Application(job_id=job_id, candidate_id=user.id)
+    # Saved in the same transaction as the application: both or neither.
+    application.resume = Resume(content=pdf, size_bytes=len(pdf))
     application.history.append(
         ApplicationStatusHistory(
             from_status=None, to_status=ApplicationStatus.APPLIED, changed_by_id=user.id
@@ -72,12 +75,7 @@ async def apply_to_job(
         db.commit()
     except IntegrityError:  # a double-click raced past the check above
         db.rollback()
-        delete_resume(stored_name)
         raise conflict("already_applied", "You have already applied to this job") from None
-    except Exception:
-        db.rollback()
-        delete_resume(stored_name)
-        raise
     return _load_my_application(db, application.id)
 
 

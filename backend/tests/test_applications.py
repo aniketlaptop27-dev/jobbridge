@@ -1,7 +1,7 @@
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import ApplicationStatusHistory
-from tests.conftest import PDF_BYTES, uploaded_files
+from tests.conftest import PDF_BYTES, stored_resumes
 
 
 def test_candidate_applies_with_pdf(client, recruiter, post_job, auth_header, apply):
@@ -14,12 +14,8 @@ def test_candidate_applies_with_pdf(client, recruiter, post_job, auth_header, ap
     assert body["job"]["title"] == job["title"]
     assert body["job"]["company"]["name"] == "Acme Labs"
     assert [h["to_status"] for h in body["history"]] == ["applied"]
-    assert "resume_path" not in body  # storage details stay private
-
-    files = uploaded_files()
-    assert len(files) == 1
-    assert files[0].read_bytes() == PDF_BYTES
-    assert "CV" not in files[0].name and len(files[0].stem) == 32  # random hex, not user's name
+    assert "resume" not in body  # the PDF and storage details stay private
+    assert stored_resumes() == [PDF_BYTES]  # stored as sent; the file name isn't kept
 
 
 def test_first_history_entry_records_who_and_when(client, recruiter, post_job, auth_header, apply):
@@ -40,7 +36,7 @@ def test_cannot_apply_twice(client, recruiter, post_job, auth_header, apply):
     res = apply(job["id"], candidate)
     assert res.status_code == 409
     assert res.json()["error"]["code"] == "already_applied"
-    assert len(uploaded_files()) == 1  # the second file was never stored
+    assert len(stored_resumes()) == 1  # the second file was never stored
 
 
 def test_closed_job_cannot_be_applied_to(client, recruiter, post_job, auth_header, apply):
@@ -50,7 +46,7 @@ def test_closed_job_cannot_be_applied_to(client, recruiter, post_job, auth_heade
     res = apply(job["id"], auth_header(email="cand@example.com"))
     assert res.status_code == 409
     assert res.json()["error"]["code"] == "job_closed"
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
 def test_unknown_job(client, auth_header, apply):
@@ -91,7 +87,7 @@ def test_rejects_fake_pdf(client, recruiter, post_job, auth_header, apply):
         content=b"\x89PNG\r\n\x1a\n" + b"0" * 100,
     )
     assert res.status_code == 415
-    assert uploaded_files() == []
+    assert stored_resumes() == []
 
 
 def test_rejects_empty_file(client, recruiter, post_job, auth_header, apply):
@@ -109,7 +105,7 @@ def test_size_limit(client, recruiter, post_job, auth_header, apply):
     too_big = apply(job["id"], candidate, content=b"%PDF-" + b"0" * (limit - 4 - len(end)) + end)
     assert too_big.status_code == 413
     assert too_big.json()["error"]["code"] == "file_too_large"
-    assert uploaded_files() == []  # partial file cleaned up
+    assert stored_resumes() == []  # nothing partial is kept
 
     exactly = b"%PDF-" + b"0" * (limit - 5 - len(end)) + end
     assert len(exactly) == limit

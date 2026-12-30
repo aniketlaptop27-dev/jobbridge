@@ -26,12 +26,12 @@ from app.models import (
     JobStatus,
     JobType,
     Notification,
+    Resume,
     Role,
     SavedJob,
     User,
 )
 from app.security import hash_password
-from app.storage import resume_path
 
 LPA = 100_000  # 1 lakh rupees per annum
 
@@ -391,10 +391,10 @@ def seed(db: Session, password: str) -> dict[str, int]:
     notifications: list[Notification] = []
     for cand_i, job_i, path in APPLICATIONS:
         candidate, job = candidates[cand_i], jobs[job_i]
-        stored = f"seed-{cand_i}-{job_i}.pdf"
-        resume_path(stored).write_bytes(_sample_pdf(candidate.full_name))
         recruiter = job.company.owner
-        application = Application(job=job, candidate=candidate, resume_path=stored)
+        application = Application(job=job, candidate=candidate)
+        pdf = _sample_pdf(candidate.full_name)
+        application.resume = Resume(content=pdf, size_bytes=len(pdf))
         application.history.append(
             ApplicationStatusHistory(to_status=ApplicationStatus.APPLIED, changed_by=candidate)
         )

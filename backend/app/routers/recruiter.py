@@ -6,8 +6,7 @@ which job or application ids exist.
 
 import re
 
-from fastapi import APIRouter, Depends, Query, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -21,6 +20,7 @@ from app.models import (
     Company,
     Job,
     JobStatus,
+    Resume,
     Role,
     User,
 )
@@ -34,7 +34,6 @@ from app.schemas import (
     RecruiterJobOut,
     StatusChangeRequest,
 )
-from app.storage import resume_path
 from app.workflow import allowed_next, can_move
 
 router = APIRouter(prefix="/recruiter", tags=["recruiter"])
@@ -238,21 +237,23 @@ def get_applicant(
 
 @router.get(
     "/applications/{application_id}/resume",
-    response_class=FileResponse,
+    response_class=Response,
     responses={200: {"content": {"application/pdf": {}}, "description": "The resume PDF"}},
 )
 def download_resume(
     application_id: int, user: User = Depends(recruiter_only), db: Session = Depends(get_db)
-) -> FileResponse:
+) -> Response:
     application = owned_application(db, application_id, user)
-    path = resume_path(application.resume_path)
-    if not path.is_file():
+    content = db.scalar(select(Resume.content).where(Resume.application_id == application.id))
+    if content is None:
         raise not_found("Resume file")
     safe_name = re.sub(r"[^A-Za-z0-9]+", "-", application.candidate.full_name).strip("-")
-    return FileResponse(
-        path,
+    return Response(
+        content,
         media_type="application/pdf",
-        filename=f"{safe_name or 'candidate'}-resume.pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name or "candidate"}-resume.pdf"'
+        },
     )
 
 

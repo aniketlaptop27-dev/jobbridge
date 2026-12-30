@@ -5,8 +5,6 @@ It must be set before the app is imported, because the engine is created at impo
 """
 
 import os
-import shutil
-import tempfile
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -18,9 +16,6 @@ if not _test_url:
 if _test_url == (os.environ.get("DATABASE_URL") or _env_file.get("DATABASE_URL")):
     raise RuntimeError("TEST_DATABASE_URL must point to a different database than DATABASE_URL")
 os.environ["DATABASE_URL"] = _test_url
-# Resumes uploaded by tests go to a throwaway folder, never backend/uploads.
-_UPLOAD_DIR = Path(tempfile.mkdtemp(prefix="jobbridge-test-uploads-"))
-os.environ["UPLOAD_DIR"] = str(_UPLOAD_DIR)
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-long-enough-for-hs256-0000")
 
 import pytest  # noqa: E402
@@ -46,7 +41,6 @@ def migrated_database():
     command.upgrade(cfg, "head")
     yield
     engine.dispose()
-    shutil.rmtree(_UPLOAD_DIR, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -57,12 +51,12 @@ def clean_tables():
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
-    for stored in _UPLOAD_DIR.iterdir():
-        stored.unlink()
 
 
-def uploaded_files() -> list[Path]:
-    return sorted(_UPLOAD_DIR.iterdir())
+def stored_resumes() -> list[bytes]:
+    """Every resume saved in the database, oldest first."""
+    with engine.connect() as conn:
+        return list(conn.scalars(text("SELECT content FROM resumes ORDER BY id")))
 
 
 @pytest.fixture
