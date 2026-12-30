@@ -6,6 +6,7 @@ import { useTheme } from '../theme/theme'
 import { HealthStatus } from './HealthStatus'
 import { Logo } from './Logo'
 import { NotificationBell } from './NotificationBell'
+import { WakeUpNotice } from './WakeUpNotice'
 import { UserMenu } from './UserMenu'
 
 const NAV = [
@@ -155,6 +156,7 @@ export function Layout() {
         <Outlet />
       </div>
 
+      <WakeUpNotice />
       <footer className="border-t border-line">
         <div className="page flex flex-col gap-4 py-8 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5">

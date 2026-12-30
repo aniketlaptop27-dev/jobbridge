@@ -1,3 +1,4 @@
+import { pendingRequests } from './pending'
 import type {
   Applicant,
   AppNotification,
@@ -15,7 +16,8 @@ import type {
   User,
 } from './types'
 
-export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8000'
+// A trailing slash on the setting would give "//" in every URL, so it's removed.
+export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8000').replace(/\/+$/, '')
 
 export type FieldError = { field: string; message: string }
 
@@ -97,6 +99,7 @@ async function request(path: string, { method = 'GET', json, body, signal }: Req
   if (json !== undefined) headers['Content-Type'] = 'application/json'
 
   let res: Response
+  const pending = pendingRequests.start()
   try {
     res = await fetch(`${API_URL}${path}`, {
       method,
@@ -107,6 +110,8 @@ async function request(path: string, { method = 'GET', json, body, signal }: Req
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err
     throw new ApiError(0, 'network_error', "Couldn't reach JobBridge. Check your connection and try again.")
+  } finally {
+    pendingRequests.finish(pending)
   }
 
   if (!res.ok) {
