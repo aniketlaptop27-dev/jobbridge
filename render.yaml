@@ -1,0 +1,35 @@
+# Render Blueprint for the JobBridge API (free web service, built from backend/Dockerfile).
+# In Render: New > Blueprint > pick this repo. Render asks for the values marked sync: false.
+services:
+  - type: web
+    name: jobbridge-api
+    runtime: docker
+    plan: free
+    # Close to users in India; put the Neon database in Singapore too.
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    # Only redeploy when the backend changes.
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      # The Neon connection string. Paste it as Neon shows it (postgresql://...).
+      - key: DATABASE_URL
+        sync: false
+      # Exact address of the deployed frontend, e.g. https://jobbridge.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      # Password for the demo users. It's published in the README, so use it nowhere else.
+      - key: SEED_USER_PASSWORD
+        sync: false
+      # Render generates a long random value; nobody needs to see or type it.
+      - key: JWT_SECRET
+        generateValue: true
+      # Load the demo data on first start (only into an empty database).
+      - key: SEED_DEMO_DATA
+        value: "true"
+      # Render's proxy sets X-Forwarded-For; trust it so rate limits see real visitors.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
