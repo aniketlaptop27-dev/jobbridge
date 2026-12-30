@@ -1,3 +1,13 @@
+# The whole app with one command:   docker compose up --build
+#   web  http://localhost:8080   (the React app, served by nginx)
+#   api  http://localhost:8000   (FastAPI; docs at /docs)
+#   db   localhost:5432          (PostgreSQL 16, with jobbridge and jobbridge_test)
+#
+# For day-to-day development, start only the database and run the API and frontend
+# yourself (see README):   docker compose up -d db
+#
+# Reads JWT_SECRET and SEED_USER_PASSWORD from the .env file next to this one.
+
 services:
   db:
     image: postgres:16-alpine
@@ -16,6 +26,34 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    build: ./backend
+    container_name: jobbridge-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-jobbridge}:${POSTGRES_PASSWORD:-jobbridge}@db:5432/${POSTGRES_DB:-jobbridge}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (see .env.example)}
+      CORS_ORIGINS: http://localhost:8080
+      # Loads the demo users and jobs the first time (an empty database only).
+      SEED_DEMO_DATA: "true"
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?Set SEED_USER_PASSWORD in .env (see .env.example)}
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    container_name: jobbridge-web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
 
 volumes:
   pgdata:
