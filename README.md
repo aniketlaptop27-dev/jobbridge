@@ -2,7 +2,7 @@
 
 A full-stack job portal for India's tech hiring. Candidates search jobs with the salary on every listing, apply with a PDF resume and follow each application through its stages. Recruiters post jobs and move applicants from applied to offer.
 
-**Live demo: https://jobbridge-seven.vercel.com** (API: https://jobbridge-api-f0yb.onrender.com/docs)
+**Live demo: https://jobbridge-seven.vercel.app** (API: https://jobbridge-api-f0yb.onrender.com/docs)
 
 > The demo runs on free hosting. After 15 quiet minutes the API goes to sleep, so the first visit can take up to a minute to load. The app shows a "waking up the server" note while it does.
 
